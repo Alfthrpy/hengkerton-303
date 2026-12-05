@@ -11,7 +11,9 @@ ENV NODE_ENV=production \
     CHROMIUM_PATH=/usr/bin/chromium \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
+# WORKDIR dibuat milik root; user `node` harus bisa menulis node_modules.
 WORKDIR /app
+RUN chown node:node /app
 COPY --chown=node:node package.json package-lock.json ./
 USER node
 RUN npm ci --omit=dev
