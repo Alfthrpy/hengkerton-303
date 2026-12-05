@@ -29,7 +29,7 @@ export function buildOpenApi({ authRequired }) {
       description:
         "Kirim data mentah submission, terima PDF Dossier Temuan. Nomor halaman bukti dihitung otomatis dari hasil render.\n\n" +
         "Dokumentasi lengkap: `/docs`. Panduan ringkas untuk agent: `/llms.txt`.\n\n" +
-        "Alur: `listItemCodes` -> susun payload -> `validatePayload` sampai valid -> `renderDossier`.",
+        "Alur: `listItemCodes` -> `getExamplePayload` (titik awal) -> susun payload -> `validatePayload` sampai valid -> `renderDossier`.",
     },
     ...(authRequired ? { security: [{ bearer: [] }] } : {}),
     paths: {
@@ -39,6 +39,15 @@ export function buildOpenApi({ authRequired }) {
           summary: "Daftar item_code valid dan poinnya",
           description: "Panggil pertama kali untuk tahu kode klaim yang dikenal. Kode lain wajib diberi `points`.",
           responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object", properties: { cap_per_cluster_default: { type: "integer" }, items: { type: "array", items: { type: "object", properties: { item_code: { type: "string" }, points: { type: "integer" } } } } } } } } } },
+        },
+      },
+      "/v1/example": {
+        get: {
+          operationId: "getExamplePayload",
+          summary: "Payload contoh siap kirim",
+          description: "Titik awal terbaik untuk menyusun payload: ubah isinya, jangan mengarang struktur. `kind=full` (bawaan, 12 bagian, semua tipe blok) atau `kind=minimal`. Selalu valid.",
+          parameters: [{ name: "kind", in: "query", required: false, schema: { type: "string", enum: ["full", "minimal"], default: "full" } }],
+          responses: { 200: { description: "Payload contoh", content: { "application/json": { schema: { type: "object" } } } } },
         },
       },
       "/v1/validate": post(

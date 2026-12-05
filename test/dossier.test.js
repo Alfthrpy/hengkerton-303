@@ -142,3 +142,22 @@ test("agent: /v1/validate dry-run, /v1/item-codes, /llms.txt, error berstruktur"
   assert.equal(badJson.statusCode, 400);
   assert.equal(badJson.json().code, "invalid_json");
 });
+
+test("GET /v1/example: payload contoh valid, kind tidak dikenal ditolak", async (t) => {
+  const app = await buildServer({ apiKey: "k", dataDir: mkdtempSync(join(tmpdir(), "ex-")) });
+  t.after(() => app.close());
+  const h = { authorization: "Bearer k" };
+  for (const kind of ["full", "minimal", undefined]) {
+    const res = await app.inject({ method: "GET", url: `/v1/example${kind ? `?kind=${kind}` : ""}`, headers: h });
+    assert.equal(res.statusCode, 200);
+    assert.equal(dossierSchema.safeParse(res.json()).success, true, `kind=${kind}`);
+    const v = await app.inject({ method: "POST", url: "/v1/validate", headers: h, payload: res.json() });
+    assert.equal(v.json().valid, true);
+  }
+  const bad = await app.inject({ method: "GET", url: "/v1/example?kind=x", headers: h });
+  assert.equal(bad.statusCode, 400);
+  assert.equal(bad.json().code, "invalid_query");
+  const llms = await app.inject({ method: "GET", url: "/llms.txt" });
+  assert.match(llms.body, /GET \/v1\/example/);
+  assert.doesNotMatch(llms.body, /ada di repo/);
+});

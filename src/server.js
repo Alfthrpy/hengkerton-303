@@ -109,6 +109,7 @@ export function buildServer(opts = {}) {
     auth: apiKey ? "Authorization: Bearer <API_KEY>" : "none",
     endpoints: [
       "GET /v1/item-codes",
+      "GET /v1/example[?kind=full|minimal] (payload contoh siap kirim)",
       "POST /v1/validate",
       "POST /v1/dossier",
       "POST /v1/dossier.pdf",
@@ -150,6 +151,19 @@ export function buildServer(opts = {}) {
 
   // JSON Schema dari skema input yang sama dengan validasi (selalu sinkron).
   app.get("/v1/schema.json", async () => z.toJSONSchema(dossierSchema, { io: "input" }));
+
+  // Contoh payload siap pakai (dibaca dari berkas di repo; dites agar selalu valid).
+  const examples = {
+    full: JSON.parse(readFileSync(new URL("../examples/contoh-submission.json", import.meta.url), "utf8")),
+    minimal: JSON.parse(readFileSync(new URL("../examples/minimal.json", import.meta.url), "utf8")),
+  };
+  app.get("/v1/example", async (req, reply) => {
+    const kind = req.query?.kind ?? "full";
+    if (!Object.hasOwn(examples, kind)) {
+      return fail(reply, 400, "invalid_query", `kind '${kind}' tidak dikenal`, "Pakai ?kind=full (12 bagian, bawaan) atau ?kind=minimal.");
+    }
+    return examples[kind];
+  });
 
   app.get("/v1/item-codes", async () => ({
     cap_per_cluster_default: 20,
