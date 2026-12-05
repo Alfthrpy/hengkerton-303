@@ -48,9 +48,32 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 - Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.
 - item_code tidak boleh ganda. Katalog resmi 40 kode (poin bawaan + kelas AUTO/SEMI/JURI) ada di /v1/item-codes; "points" hanya perlu untuk kode di luar katalog atau menimpa poin bawaan.
 - found_at dan submitted_at: ISO-8601 dengan offset zona, mis. 2026-12-05T14:20:00+07:00.
-- Teks bebas: hanya markup \`kode\` (monospace). HTML tidak dirender, selalu di-escape.
-- Tipe blok section: paragraph, note, bullets, code, kv, table, screenshot. Bagian 1 (claims.json) dibuat otomatis; section buatan Anda bernomor mulai 2.
-- Screenshot: "image" = data URI base64 (png/jpeg/webp). URL tidak diambil. Tanpa image muncul kotak placeholder.
+- Isi section BEBAS: section = {id?, title, page_break_before?, blocks[]}; tidak ada skema khusus per jenis temuan (bukti aktif, pembayaran, "Pemeriksaan lebih dalam", dst. semuanya hanya section berisi blok). Tambahkan blok sebanyak perlu; urutan dipertahankan. Maks 200 blok/section, 50 section. Jangan menulis nomor di title: server menomori mulai 2.
+- Contoh nyata semua tipe blok: GET /v1/example. Rincian lengkap + resep lampiran: ${base}/docs (bagian "Referensi tipe blok").
+
+## Tipe blok (field wajib; field lain ditolak)
+- {"type":"paragraph","text":"..."}  paragraf.
+- {"type":"note","text":"..."}  catatan miring kecil.
+- {"type":"bullets","items":["...","..."]}  daftar (1-100 butir).
+- {"type":"code","text":"baris1\\nbaris2"}  monospace, isi MENTAH apa adanya (cocok untuk .env, .git/config, log, header HTTP, JSON). Maks 20.000 karakter per blok; pecah bila lebih. Sampai 40 baris dijaga utuh di satu halaman, lebih panjang boleh terbelah.
+- {"type":"kv","rows":[["NAMA","nilai"],["APP_ENV","\`production\`"]]}  tabel label/nilai tanpa header (1-200 baris). Rapi untuk daftar variabel.
+- {"type":"table","columns":["Target","Hasil","Keterangan"],"rows":[["/.env","200 OK","..."]],"mono_columns":[0],"right_columns":[]}  tabel ber-header, 1-12 kolom, maks 1000 baris; kolom diindeks dari 0; sel boleh lebih sedikit dari kolom, tidak boleh lebih.
+- {"type":"screenshot","id":"ss-05","title":"Screenshot 05 | ...","caption":["URL ... | diambil ..."],"image":"data:image/png;base64,..."}  gambar. image = data URI base64 png/jpeg/webp; URL TIDAK diambil server. Tanpa image muncul kotak placeholder. Maks 6 baris caption.
+
+## Markup dan pemrosesan teks
+- Satu-satunya markup: \`kode\` (monospace). Berlaku di paragraph, note, bullets, nilai kv, sel table, dan title section. TIDAK berlaku di blok code (apa adanya), label kv, header kolom table, serta title/caption screenshot. HTML selalu di-escape.
+- Server TIDAK menyensor atau menyamarkan isi apa pun: kredensial/token/data pribadi yang Anda kirim tercetak apa adanya. Samarkan sendiri bila perlu.
+
+## Resep lampiran
+- Isi .env / variabel lingkungan: paragraph pengantar + satu blok code berisi isi mentah, atau blok kv (NAMA -> nilai) bila ingin rapi.
+- Beberapa target diperiksa (/.env, /.git/config, /phpmyadmin/): satu blok table (Target | Hasil | Keterangan), mono_columns [0].
+- Cuplikan log / respons / header HTTP: blok code. Rantai pengalihan: table (Hop | URL | Status). Rekening/QRIS/VA: table (Metode | Detail | Atas nama | Catatan) + screenshot ber-id.
+
+## Bukti klaim (evidence_ref)
+- evidence_ref HANYA bisa menunjuk id SECTION atau SCREENSHOT, bukan blok code/kv/table. evidence_page = halaman tempat JUDUL section itu (atau judul screenshot itu) tampil.
+- Bila bukti Anda adalah blok di tengah section yang panjang, halaman judul bisa berbeda dari halaman blok. Letakkan bukti penting di awal section, di section kecil bersendiri (beri id), atau sertakan screenshot ber-id tepat di bawahnya.
+- Beberapa klaim boleh merujuk id yang sama; setiap klaim wajib merujuk satu id yang ada.
+
 - Batas: body 25 MB; PDF final maks 25 MB (gambar dikompres otomatis bila besar, lalu 413 payload_too_large bila tetap melebihi), 1 render sekitar 1 detik, maks 3 render paralel (sisanya antre).
 
 ## Format error

@@ -232,6 +232,18 @@
           ]
         },
         {
+          "type": "paragraph",
+          "text": "Isi `/.env` yang terbaca, dilampirkan apa adanya:"
+        },
+        {
+          "type": "kv",
+          "rows": [
+            ["APP_ENV", "`production`"],
+            ["DB_HOST", "`10.20.30.40`"],
+            ["DB_DATABASE", "`slot123_prod`"]
+          ]
+        },
+        {
           "type": "code",
           "text": "[2026-12-05 06:58:12] production.ERROR: Bet placed user_id=88213\n  game=pgsoft_gates_of_olympus amount=20000 status=settled\n[2026-12-05 06:58:12] production.INFO: payout user_id=88213\n  amount=48750 balance=127400"
         },

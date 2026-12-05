@@ -127,30 +127,89 @@ Payload lengkap (12 section, 11 klaim, setara PDF contoh): `examples/contoh-subm
 | `points` | opsional bila `item_code` ada di katalog bawaan; **wajib** bila tidak |
 | `ref_id` | opsional (mis. nomor tiket); ikut ke claims.json |
 
-Katalog bawaan: `EVID_BASIC`=1, `LINK_ALT`=2, `KLASTER_SIG2`=2, `KLASTER_3`=3, `PAY_BANK`/`PAY_QRIS`/`PAY_VA`=4,
-`ADS_NETWORK`/`ADS_REDIRECT`/`DEEP_ENV`/`ACT_TICKET`=3. Total di atas `cap_per_cluster` otomatis dipotong dan
-catatan cap ditampilkan.
+Katalog resmi 40 kode: `GET /v1/item-codes` (lihat "Aturan skor" di bawah). Total di atas `cap_per_cluster` otomatis dipotong dan catatan cap ditampilkan.
 
 ### `sections[]`
 
-`{ id?, title, page_break_before?, blocks[] }`. Beri `id` bila ingin dirujuk dari `evidence_ref`.
+`{ id?, title, page_break_before?, blocks[] }`
 
-### Tipe blok
+| Field | Aturan |
+|---|---|
+| `id` | opsional; huruf/angka/`-`/`_`, maks 64. Wajib bila ingin dirujuk dari `claims[].evidence_ref`. **Unik** di seluruh section dan screenshot |
+| `title` | maks 500 karakter. Boleh memakai `` `kode` ``. **Jangan** menulis nomor sendiri: server menomori otomatis mulai **2** (bagian 1 = blok `claims.json`, dibuat server) |
+| `page_break_before` | `true` = bagian dimulai di halaman baru. Bawaan `false` |
+| `blocks` | urutan isi, maks 200 blok per section; maks 50 section per dokumen |
 
-| `type` | Field | Hasil |
-|---|---|---|
-| `paragraph` | `text` | paragraf |
-| `note` | `text` | catatan miring kecil |
-| `bullets` | `items[]` | daftar |
-| `code` | `text` | blok monospace (baris baru dipertahankan) |
-| `kv` | `rows: [[label, nilai], ...]` | tabel label/nilai |
-| `table` | `columns[]`, `rows[][]`, `mono_columns?`, `right_columns?` | tabel dengan header; kolom diindeks dari 0 |
-| `screenshot` | `id?`, `title`, `caption[]?`, `image?` | gambar, atau kotak placeholder bila `image` kosong |
+Isi section **bebas**: tidak ada skema khusus per jenis temuan (bukti aktif, klaster, pembayaran, pemeriksaan lebih dalam, dst.
+semuanya hanyalah section dengan blok). Susun blok sesuai kebutuhan; urutannya dipertahankan apa adanya.
 
-Semua teks mendukung satu markup: `` `kode` `` → monospace. HTML selalu di-escape.
+### Referensi tipe blok
 
-`image` = data URI `data:image/png;base64,...` (png/jpeg/webp). URL tidak diambil server. Tinggi maksimum 150 mm,
-proporsi dijaga.
+Setiap blok wajib punya `type`. Field yang tidak dikenal **ditolak** (`400`). Contoh nyata ada di `GET /v1/example?kind=full`.
+
+| `type` | Field | Batas | Hasil di PDF |
+|---|---|---|---|
+| `paragraph` | `text` | 20.000 karakter | paragraf rata kiri-kanan |
+| `note` | `text` | 20.000 | catatan miring, huruf kecil |
+| `bullets` | `items[]` (string) | 1-100 butir, 20.000 karakter/butir | daftar berpoin |
+| `code` | `text` | 20.000 karakter | monospace; baris baru dan spasi dipertahankan; baris panjang dibungkus |
+| `kv` | `rows: [[label, nilai], ...]` | 1-200 baris; label 500, nilai 20.000 | tabel dua kolom label/nilai, tanpa header |
+| `table` | `columns[]`, `rows[][]`, `mono_columns?`, `right_columns?` | 1-12 kolom; maks 1000 baris; sel 20.000 | tabel dengan header; kolom diindeks dari 0 |
+| `screenshot` | `id?`, `title`, `caption[]?`, `image?` | `title` 500; `caption` maks 6 baris x 500 | gambar, atau kotak "SCREENSHOT PLACEHOLDER" bila `image` kosong |
+
+Perilaku yang perlu diketahui:
+
+- **Markup inline** hanya `` `kode` `` (monospace), dan hanya berlaku di: `paragraph`, `note`, `bullets`, **nilai** `kv`, **sel** `table`, dan `title` section. Tidak berlaku di blok `code` (teks apa adanya), label `kv`, header kolom `table`, serta `title`/`caption` screenshot. HTML selalu di-escape, jadi `<script>` tampil sebagai teks.
+- **`code` vs `kv` vs `table` untuk lampiran.** Pakai `code` untuk isi **mentah** (`.env`, `.git/config`, cuplikan log, header HTTP, respons JSON): tidak ada yang diubah. Pakai `kv` untuk daftar `NAMA | nilai` yang rapi. Pakai `table` bila ada beberapa atribut per baris (target, status, keterangan).
+- **Pemotongan halaman.** `code` sampai 40 baris dijaga utuh (pindah ke halaman berikutnya bila tidak muat); yang lebih panjang boleh terbelah antarhalaman. Satu baris tabel tidak terbelah. Sel pendek (maks 24 karakter, tanpa ` | `) tidak dipatahkan baris, jadi `200 OK` tetap satu baris.
+- **Tabel:** jumlah sel per baris boleh kurang dari `columns` (sisanya kosong), tidak boleh lebih dari 12. `mono_columns` = indeks kolom bermonospace, `right_columns` = rata kanan.
+- **Server tidak menyensor apa pun.** Nilai kredensial, token, atau data pribadi yang Anda kirim tercetak apa adanya di PDF, dan `payload.json` tersimpan bila memakai `POST /v1/dossiers`. Samarkan sendiri bila perlu.
+- **Teks lebih dari 20.000 karakter:** pecah menjadi beberapa blok.
+
+#### `screenshot`
+
+`{ "type": "screenshot", "id": "ss-05", "title": "Screenshot 05 | halaman /deposit", "caption": ["URL: ... | diambil ..."], "image": "data:image/png;base64,..." }`
+
+- `image` = data URI `data:image/png|jpeg|webp;base64,...`. **URL tidak diambil server.** Tinggi maksimum 150 mm, proporsi dijaga.
+- Tanpa `image`, dirender kotak placeholder (tidak ada gambar).
+- Gambar besar dikompres otomatis bila PDF melewati 20 MB (lihat "Ukuran PDF").
+- `id` mengikuti aturan yang sama dengan `id` section.
+
+#### Bukti klaim: yang bisa dirujuk `evidence_ref`
+
+`claims[].evidence_ref` hanya bisa menunjuk `id` **section** atau **screenshot**, bukan blok `code`/`kv`/`table`.
+`evidence_page` = halaman tempat **judul** section itu (atau judul screenshot itu) tampil. Akibatnya:
+
+- Bila bukti Anda adalah blok `code` atau tabel di tengah section yang panjang, halaman judul section bisa berbeda dari halaman blok itu.
+  Aman bila bukti berada di awal section. Untuk bukti yang pasti, letakkan di **section kecil sendiri** (beri `id`) atau sertakan **screenshot ber-`id`** tepat di bawahnya.
+- Beberapa klaim boleh merujuk `id` yang sama.
+- Setiap klaim harus merujuk satu `id` yang ada di payload.
+
+### Resep lampiran umum
+
+Semua resep ini hanya susunan blok di dalam `sections[].blocks`.
+
+**Isi `.env` / variabel lingkungan** (nilai dilampirkan apa adanya):
+
+```json
+{ "type": "paragraph", "text": "Berkas `/.env` terbaca (`HTTP 200`). Isi lengkap:" },
+{ "type": "code", "text": "APP_ENV=production\nDB_HOST=10.0.0.5\nDB_DATABASE=slot123_prod\nDB_USERNAME=app\nDB_PASSWORD=..." }
+```
+
+Atau sebagai daftar rapi:
+
+```json
+{ "type": "kv", "rows": [["APP_ENV", "`production`"], ["DB_HOST", "`10.0.0.5`"], ["DB_DATABASE", "`slot123_prod`"]] }
+```
+
+**Beberapa target diperiksa** (`/.env`, `/.git/config`, `/phpmyadmin/`, dst.):
+
+```json
+{ "type": "table", "columns": ["Target", "Hasil", "Keterangan"], "mono_columns": [0],
+  "rows": [["/.env", "200 OK", "Memuat `APP_ENV`, `DB_HOST`"], ["/phpmyadmin/", "403", "Tidak terbuka, tidak diklaim"]] }
+```
+
+**Cuplikan log atau respons mentah:** blok `code`. **Header HTTP:** blok `code`. **Rantai pengalihan:** `table` dengan kolom `Hop | URL | Status`. **Rekening/QRIS/VA:** `table` (kolom `Metode | Detail | Atas nama | Catatan`) plus `screenshot` ber-`id` sebagai bukti.
 
 ## Penyimpanan, worker, dan pengiriman
 
