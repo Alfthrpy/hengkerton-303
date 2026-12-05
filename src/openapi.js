@@ -83,7 +83,7 @@ export function buildOpenApi({ authRequired }) {
           type: "object",
           properties: {
             error: { type: "string" },
-            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed", "invalid_id", "invalid_rev", "invalid_run_at", "invalid_state", "not_found", "job_not_cancellable"] },
+            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed", "invalid_id", "invalid_rev", "invalid_run_at", "invalid_state", "invalid_order", "invalid_number", "not_found", "job_not_cancellable"] },
             hint: { type: "string", description: "Langkah perbaikan" },
           },
         },
@@ -103,6 +103,7 @@ export function buildOpenApi({ authRequired }) {
 
 const idParam = { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^[A-Z0-9-]{1,40}$" }, description: "submission_id, mis. SUB-000123" };
 const revParam = { name: "rev", in: "query", required: false, schema: { type: "string", pattern: "^\\d{8}T\\d{6}Z-[a-f0-9]{4}$" }, description: "Revisi; kosong = terbaru" };
+const numParam = { name: "n", in: "path", required: true, schema: { type: "string", pattern: "^(\\d{1,9}|last)$" }, description: "Nomor urut (1 = tertua) atau `last` (terbaru)" };
 const jobParam = { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^job_[a-f0-9]{12}$" } };
 const json = (schema = { type: "object" }) => ({ "application/json": { schema } });
 
@@ -125,9 +126,23 @@ function storedPaths(errors, body) {
       get: {
         operationId: "listStoredDossiers",
         summary: "Daftar dossier tersimpan (revisi terbaru tiap submission)",
-        parameters: [{ name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } }],
-        responses: { 200: { description: "OK", content: json() }, ...err(401) },
+        description: "Tiap item punya `no` (1 = tertua). `order=desc` hanya membalik tampilan; nomor tetap.",
+        parameters: [
+          { name: "order", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "asc" } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+        ],
+        responses: { 200: { description: "OK", content: json() }, ...err(400, 401) },
       },
+    },
+    "/v1/dossiers/by-number/{n}": {
+      get: { operationId: "getStoredDossierByNumber", summary: "Detail dossier ke-N (1 = tertua, `last` = terbaru)", parameters: [numParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/by-number/{n}/pdf": {
+      get: { operationId: "downloadStoredPdfByNumber", summary: "Unduh PDF dossier ke-N", description: "Header `X-Submission-Id`, `X-Rev`, `X-Sha256` menyertai respons.", parameters: [numParam], responses: { 200: { description: "PDF", content: { "application/pdf": { schema: { type: "string", format: "binary" } } } }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/by-number/{n}/claims.json": {
+      get: { operationId: "getStoredClaimsByNumber", summary: "claims.json dossier ke-N", parameters: [numParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
     },
     "/v1/dossiers/{id}": {
       get: { operationId: "getStoredDossier", summary: "Metadata dossier + daftar revisi + tautan", parameters: [idParam, revParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },

@@ -24,7 +24,9 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 | POST | `/v1/dossier` | `{ submission_id, pages, claims, pdf_base64 }` — PDF dan claims dari satu render |
 | POST | `/v1/dossier.html` | HTML mentah (debug layout) |
 | POST | `/v1/dossiers` | render **dan simpan**; respons = metadata + `links` (bukan PDF). `?submit=true` = sekalian antrekan pengiriman |
-| GET | `/v1/dossiers` · `/v1/dossiers/{id}` | daftar / detail dossier tersimpan (`?rev=` memilih revisi, bawaan terbaru) |
+| GET | `/v1/dossiers` · `/v1/dossiers/{id}` | daftar (dengan nomor urut `no`; `?order=asc\|desc&offset=&limit=`) / detail dossier tersimpan (`?rev=` memilih revisi, bawaan terbaru) |
+| GET | `/v1/dossiers/by-number/{n}` (`/pdf`, `/claims.json`, `/payload.json`) | ambil dossier **ke-N** tanpa tahu `submission_id`; `n` = 1 (tertua) … atau `last` (terbaru) |
+| GET | `/ui` | halaman web untuk melihat daftar dan mengunduh dossier (butuh API key, diketik di halaman) |
 | GET | `/v1/dossiers/{id}/pdf` · `/claims.json` · `/payload.json` | unduh berkas tersimpan (`X-Sha256`, `X-Rev`) |
 | DELETE | `/v1/dossiers/{id}` | hapus satu revisi (`?rev=`) atau semua; **permanen** |
 | POST | `/v1/dossiers/{id}/submit` | antrekan pengiriman; `?run_at=<ISO-8601+offset>` = dijadwalkan |
@@ -158,6 +160,28 @@ dossiers/<submission_id>/<rev>/{dossier.pdf, payload.json, claims.json, meta.jso
 jobs/<job_id>.json
 ```
 
+### Mengambil dossier secara manual
+
+Dossier tidak hanya untuk worker; kamu bisa mengunduhnya kapan saja:
+
+- **Halaman web:** buka `/ui`, tempel API key, klik **Muat daftar**. Tabel menampilkan nomor, submission, tim/domain, halaman, poin, waktu, status kirim, dan tombol unduh
+  (PDF, `claims.json`, `payload.json`; dossier dengan beberapa revisi punya tombol **Revisi**). Kotak **Unduh dossier nomor** mengambil yang ke-N langsung.
+  API key hanya disimpan di tab itu (`sessionStorage`) dan hanya dikirim ke server ini.
+- **Nomor urut `no`:** 1 = dossier tertua (berdasarkan revisi pertamanya), jadi bila ada 3 dossier, `no` 2 = yang kedua terlama.
+  Membuat revisi baru dari `submission_id` yang sama **tidak** memindahkan nomornya; **menghapus** dossier menggeser nomor di atasnya.
+  Untuk rujukan yang tidak berubah, simpan `submission_id` + `rev`.
+- **API:**
+  ```bash
+  # daftar; no=1 tertua
+  curl -H "authorization: Bearer $API_KEY" "$BASE/v1/dossiers"
+  # unduh yang ke-2
+  curl -H "authorization: Bearer $API_KEY" -o dossier-2.pdf "$BASE/v1/dossiers/by-number/2/pdf"
+  # unduh yang terbaru
+  curl -H "authorization: Bearer $API_KEY" -o terbaru.pdf "$BASE/v1/dossiers/by-number/last/pdf"
+  ```
+  Respons unduhan membawa header `X-Submission-Id`, `X-Rev`, dan `X-Sha256` (untuk memeriksa keutuhan berkas).
+  Nomor di luar rentang → `404` dengan petunjuk jumlah dossier saat ini.
+
 ### Penyimpanan awet di HF Space (Storage Bucket)
 
 Disk Space bersifat sementara (hilang saat restart/redeploy). Supaya awet, mount **Storage Bucket** HF sebagai volume:
@@ -220,7 +244,7 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 | 400 | `invalid_payload` | payload tidak valid / ada field tak dikenal, mis. `{"path":"claims.0.evidence_ref","message":"tidak ada section/screenshot dengan id 'nope'"}` |
 | 400 | `invalid_json` | body bukan JSON valid |
 | 401 | `unauthorized` | `API_KEY` salah/kosong |
-| 400 | `invalid_id`, `invalid_rev`, `invalid_run_at`, `invalid_state` | parameter path/query salah format |
+| 400 | `invalid_id`, `invalid_rev`, `invalid_run_at`, `invalid_state`, `invalid_order`, `invalid_number` | parameter path/query salah format |
 | 404 | `not_found` | dossier/job/rute tidak ada |
 | 409 | `job_not_cancellable` | job bukan `pending` |
 | 413 | `payload_too_large` | body > 25 MB |

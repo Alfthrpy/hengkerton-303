@@ -33,7 +33,8 @@ test("store: simpan, daftar revisi terbaru, hapus", async () => {
   assert.equal(a.sha256, sha256(Buffer.from("%PDF-1.4 fake")));
   assert.deepEqual(await store.listRevs("SUB-000001"), [a.rev, b.rev].sort());
   assert.equal((await store.getMeta("SUB-000001")).rev, b.rev); // terbaru
-  assert.equal((await store.listDossiers())[0].revisions, 2);
+  const listed = await store.listDossiers();
+  assert.deepEqual([listed[0].revisions, listed[0].no], [2, 1]);
   assert.equal(await store.deleteDossier("SUB-000001", a.rev), 1);
   assert.equal(await store.deleteDossier("SUB-000001"), 1);
   assert.equal(await store.getMeta("SUB-000001"), null);
