@@ -1,6 +1,7 @@
 # API Dossier PDF
 
-Base URL (lokal): `http://localhost:3000`. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
+Base URL produksi: `https://petanihandal-timeline-detector.hf.space` (HF Space). Lokal: `http://localhost:3000`.
+Dokumen ini juga tersedia di `GET /docs`. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
 
 Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <API_KEY>` (kecuali `/healthz`).
 
@@ -50,6 +51,8 @@ File: `examples/minimal.json`
 ```
 
 ```bash
+BASE=https://petanihandal-timeline-detector.hf.space
+
 curl -X POST "$BASE/v1/dossier.pdf" \
   -H 'content-type: application/json' -H "authorization: Bearer $API_KEY" \
   --data @examples/minimal.json -o dossier.pdf

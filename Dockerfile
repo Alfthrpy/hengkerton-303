@@ -1,19 +1,23 @@
-# Versi image harus sama dengan playwright-core di package.json (1.63.0).
-FROM mcr.microsoft.com/playwright:v1.63.0-noble
+# Image untuk HF Spaces (Docker SDK): berjalan sebagai uid 1000 (user `node`), port 7860.
+FROM node:22-bookworm-slim
 
-# Latin Modern = tampilan ala LaTeX seperti contoh dossier; fallback ke Liberation.
+# Chromium sistem untuk render PDF; Latin Modern = tampilan ala LaTeX seperti contoh dossier.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-lmodern fonts-liberation \
+ && apt-get install -y --no-install-recommends chromium fonts-lmodern fonts-liberation fonts-dejavu-core ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-COPY package*.json ./
-ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-RUN npm ci --omit=dev
-COPY src ./src
-COPY examples ./examples
+ENV NODE_ENV=production \
+    PORT=7860 \
+    CHROMIUM_PATH=/usr/bin/chromium \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
-ENV NODE_ENV=production PORT=3000
-EXPOSE 3000
-USER pwuser
+WORKDIR /app
+COPY --chown=node:node package.json package-lock.json ./
+USER node
+RUN npm ci --omit=dev
+COPY --chown=node:node src ./src
+COPY --chown=node:node docs ./docs
+COPY --chown=node:node examples ./examples
+
+EXPOSE 7860
 CMD ["node", "src/server.js"]

@@ -1,12 +1,15 @@
 import Fastify from "fastify";
 import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { dossierSchema } from "./schema.js";
 import { ScoringError } from "./scoring.js";
 import { renderDossier, closeBrowser } from "./render.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const API_KEY = process.env.API_KEY ?? "";
+// Halaman informasi tanpa data sensitif; sisanya butuh API key bila di-set.
+const PUBLIC_PATHS = new Set(["/", "/healthz", "/docs"]);
 const BODY_LIMIT = Number(process.env.BODY_LIMIT_MB ?? 25) * 1024 * 1024;
 
 export function buildServer() {
@@ -14,7 +17,7 @@ export function buildServer() {
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: BODY_LIMIT });
 
   app.addHook("onRequest", async (req, reply) => {
-    if (!API_KEY || req.url === "/healthz") return;
+    if (!API_KEY || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
     const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
     const want = Buffer.from(API_KEY);
     if (given.length !== want.length || !timingSafeEqual(given, want)) {
@@ -23,6 +26,16 @@ export function buildServer() {
   });
 
   app.get("/healthz", async () => ({ ok: true }));
+
+  app.get("/", async () => ({
+    service: "dossier-pdf",
+    docs: "/docs",
+    auth: API_KEY ? "Authorization: Bearer <API_KEY>" : "none",
+    endpoints: ["POST /v1/dossier.pdf", "POST /v1/claims.json", "POST /v1/dossier", "POST /v1/dossier.html", "GET /v1/schema.json"],
+  }));
+
+  const apiDoc = readFileSync(new URL("../docs/API.md", import.meta.url), "utf8");
+  app.get("/docs", async (_req, reply) => reply.header("content-type", "text/markdown; charset=utf-8").send(apiDoc));
 
   // JSON Schema dari skema input yang sama dengan validasi (selalu sinkron).
   app.get("/v1/schema.json", async () => z.toJSONSchema(dossierSchema, { io: "input" }));
