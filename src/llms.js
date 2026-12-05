@@ -46,7 +46,7 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 - Skor: JURI (PAY_DOSSIER, ACT_AD, ACT_FULL) = 0 tanpa item AUTO; item 5 poin = 0 tanpa item 1-4 poin; kelompok ACT_* hanya nilai tertinggi; skor berlaku = min(total efektif, 20). Lihat effective_points dan adjustment di /v1/validate.
 - item_code di luar /v1/item-codes -> warnings[] (periksa selalu); scoring.strict_catalog=true menolaknya.
 - Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.
-- item_code tidak boleh ganda. Kode yang tidak ada di /v1/item-codes wajib diberi "points".
+- item_code tidak boleh ganda. Katalog resmi 40 kode (poin bawaan + kelas AUTO/SEMI/JURI) ada di /v1/item-codes; "points" hanya perlu untuk kode di luar katalog atau menimpa poin bawaan.
 - found_at dan submitted_at: ISO-8601 dengan offset zona, mis. 2026-12-05T14:20:00+07:00.
 - Teks bebas: hanya markup \`kode\` (monospace). HTML tidak dirender, selalu di-escape.
 - Tipe blok section: paragraph, note, bullets, code, kv, table, screenshot. Bagian 1 (claims.json) dibuat otomatis; section buatan Anda bernomor mulai 2.

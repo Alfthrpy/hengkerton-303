@@ -222,3 +222,45 @@ test("gambar besar dikompres otomatis; PDF turun di bawah ambang dan teks tetap 
   assert.match(text, /Dossier Temuan/);
   assert.match(text, /Situs merespons/);
 });
+
+// ---- katalog resmi 40 item_code ---------------------------------------------------
+
+test("katalog resmi: 40 kode, poin dan kelas sesuai tabel panitia", async (t) => {
+  const { ITEM_CATALOG, ACT_GROUP } = await import("../src/scoring.js");
+  const entries = Object.entries(ITEM_CATALOG);
+  assert.equal(entries.length, 40);
+  const count = (cls) => entries.filter(([, v]) => v.class === cls).length;
+  assert.deepEqual([count("AUTO"), count("SEMI"), count("JURI")], [23, 14, 3]);
+  assert.deepEqual(entries.filter(([, v]) => v.class === "JURI").map(([k]) => k).sort(), ["ACT_AD", "ACT_FULL", "PAY_DOSSIER"]);
+  assert.equal(ACT_GROUP.length, 8);
+  // contoh titik data dari tabel
+  const spot = { EVID_BASIC: [1, "AUTO"], KLASTER_DOSSIER: [3, "SEMI"], DEEP_DATA: [4, "SEMI"], PAY_VA: [4, "AUTO"], PAY_DOSSIER: [4, "JURI"], ACT_TICKET: [3, "SEMI"], ACT_ACK: [4, "SEMI"], ACT_NXDOMAIN: [5, "AUTO"], ACT_FULL: [5, "JURI"] };
+  for (const [k, [points, cls]] of Object.entries(spot)) assert.deepEqual([ITEM_CATALOG[k].points, ITEM_CATALOG[k].class], [points, cls], k);
+
+  const app = await mkApp();
+  t.after(() => app.close());
+  const list = (await app.inject({ method: "GET", url: "/v1/item-codes" })).json();
+  assert.equal(list.items.length, 40);
+  assert.ok(list.items.every((i) => i.points >= 1 && ["AUTO", "SEMI", "JURI"].includes(i.class)));
+});
+
+test("kode resmi tanpa 'points' memakai poin bawaan (PAY_DOSSIER, ACT_*) dan tidak menghasilkan peringatan", () => {
+  const r = scoreClaims(
+    ["EVID_BASIC", "PAY_DOSSIER", "ACT_NXDOMAIN", "ACT_FULL"].map((item_code) => ({ item_code, basis: "x", evidence_ref: "e" })),
+    { cap_per_cluster: 20 },
+  );
+  assert.deepEqual(r.warnings, []);
+  // AUTO (EVID_BASIC) ada -> JURI valid; ada item 1-4 -> item 5 poin valid; ACT_*: NXDOMAIN (5) dan FULL (5) seri -> yang pertama
+  assert.deepEqual(eff(r), { EVID_BASIC: 1, PAY_DOSSIER: 4, ACT_NXDOMAIN: 5, ACT_FULL: 0 });
+  assert.equal(r.total, 10);
+});
+
+test("PAY_VA kini AUTO: cukup sebagai pendukung kelas JURI; PAY_BANK (SEMI) tidak", () => {
+  assert.equal(eff(sc([["PAY_DOSSIER", 4], ["PAY_VA", 4]])).PAY_DOSSIER, 4);
+  assert.equal(eff(sc([["PAY_DOSSIER", 4], ["PAY_BANK", 4]])).PAY_DOSSIER, 0);
+});
+
+test("item 5 poin AUTO (ACT_NXDOMAIN) nol tanpa item 1-4 poin", () => {
+  assert.equal(sc([["ACT_NXDOMAIN", 5]]).total, 0);
+  assert.equal(sc([["ACT_NXDOMAIN", 5], ["EVID_BASIC", 1]]).total, 6);
+});

@@ -267,3 +267,19 @@ def test_aturan_skor_act_dan_juri(api: Client):
     eff = {c["item_code"]: c["effective_points"] for c in v["claims"]}
     assert eff == {"ACT_TICKET": 0, "ACT_ACK": 4, "ACT_AD": 0}
     assert v["total_points"] == 4 and v["declared_points"] == 10
+
+
+def test_katalog_resmi_40_kode(api: Client):
+    status, body = api.json("GET", "/v1/item-codes")
+    assert status == 200 and len(body["items"]) == 40
+    classes = [i["class"] for i in body["items"]]
+    assert (classes.count("AUTO"), classes.count("SEMI"), classes.count("JURI")) == (23, 14, 3)
+    by = {i["item_code"]: i for i in body["items"]}
+    assert by["PAY_DOSSIER"]["points"] == 4 and by["ACT_FULL"]["points"] == 5 and by["ACT_FULL"]["class"] == "JURI"
+    # kode resmi tanpa 'points' tidak menghasilkan peringatan
+    _, payload = api.json("GET", "/v1/example?kind=minimal")
+    ref = payload["claims"][0]["evidence_ref"]
+    payload["claims"] = [{"item_code": c, "basis": "uji", "evidence_ref": ref} for c in ("EVID_BASIC", "PAY_DOSSIER", "ACT_NXDOMAIN")]
+    status, v = api.json("POST", "/v1/validate", payload)
+    assert status == 200 and v["warnings"] == []
+    assert [c["effective_points"] for c in v["claims"]] == [1, 4, 5] and v["total_points"] == 10

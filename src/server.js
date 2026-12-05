@@ -3,7 +3,7 @@ import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dossierSchema } from "./schema.js";
-import { ScoringError, DEFAULT_CATALOG, DEFAULT_CLASSES, ACT_GROUP, KNOWN_CODES, scoreClaims } from "./scoring.js";
+import { ScoringError, ITEM_CATALOG, ACT_GROUP, scoreClaims } from "./scoring.js";
 import { buildLlmsTxt } from "./llms.js";
 import { Store, ID_RE, REV_RE, JOB_ID_RE } from "./store.js";
 import { createQueue } from "./queue.js";
@@ -167,16 +167,14 @@ export function buildServer(opts = {}) {
 
   app.get("/v1/item-codes", async () => ({
     cap_per_cluster_default: 20,
-    note: "Kode di luar daftar ini wajib diberi `points` pada klaim. Katalog bisa ditimpa per request lewat `scoring.catalog`.",
-    items: Object.entries(DEFAULT_CATALOG).map(([item_code, points]) => ({
+    note: "40 kode resmi. Kode di luar daftar menghasilkan warnings[] dan wajib diberi `points`. Poin dan kelas bisa ditimpa per request lewat `scoring.catalog` dan `scoring.item_classes`.",
+    items: Object.entries(ITEM_CATALOG).map(([item_code, v]) => ({
       item_code,
-      points,
-      class: DEFAULT_CLASSES[item_code] ?? null,
+      points: v.points,
+      class: v.class,
+      section: v.section,
       group: ACT_GROUP.includes(item_code) ? "ACT" : null,
     })),
-    known_without_default_points: [...KNOWN_CODES]
-      .filter((c) => !(c in DEFAULT_CATALOG))
-      .map((item_code) => ({ item_code, class: DEFAULT_CLASSES[item_code] ?? null, group: ACT_GROUP.includes(item_code) ? "ACT" : null })),
     rules: [
       "Kelas JURI (PAY_DOSSIER, ACT_AD, ACT_FULL) bernilai 0 bila tidak ada item kelas AUTO di payload.",
       "Item bernilai 5 poin bernilai 0 bila tidak ada item valid bernilai 1-4 poin.",

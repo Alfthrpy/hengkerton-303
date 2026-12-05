@@ -1,58 +1,67 @@
 /**
- * Katalog poin bawaan, diambil dari contoh dossier.
- * Sumber kebenarannya tetap Handbook panitia: bila angkanya berubah, timpa lewat
- * `scoring.catalog` pada input, atau ubah tabel ini.
+ * Katalog resmi 40 item_code: poin bawaan dan kelas verifikasi.
+ *   AUTO = diverifikasi mesin, SEMI = semi-otomatis, JURI = butuh penilaian juri.
+ * Bagian (A.1-A.5) mengikuti tabel panitia. Tiap request bisa menimpa poin lewat `scoring.catalog`
+ * dan kelas lewat `scoring.item_classes`.
  */
-export const DEFAULT_CATALOG = {
-  EVID_BASIC: 1,
-  LINK_ALT: 2,
-  KLASTER_SIG2: 2,
-  KLASTER_3: 3,
-  PAY_BANK: 4,
-  PAY_QRIS: 4,
-  PAY_VA: 4,
-  ADS_NETWORK: 3,
-  ADS_REDIRECT: 3,
-  DEEP_ENV: 3,
-  ACT_TICKET: 3,
+export const ITEM_CATALOG = {
+  // A.1 Bukti dasar
+  EVID_BASIC: { points: 1, class: "AUTO", section: "A.1" },
+  EVID_ACTIVE: { points: 1, class: "AUTO", section: "A.1" },
+  EVID_KEYWORD: { points: 1, class: "AUTO", section: "A.1" },
+  EVID_FINGERPRINT: { points: 1, class: "AUTO", section: "A.1" },
+  LINK_ALT: { points: 2, class: "AUTO", section: "A.1" },
+  // A.2 Klaster
+  KLASTER_SIG1: { points: 1, class: "AUTO", section: "A.2" },
+  KLASTER_SIG2: { points: 2, class: "AUTO", section: "A.2" },
+  KLASTER_3: { points: 3, class: "AUTO", section: "A.2" },
+  KLASTER_10: { points: 3, class: "AUTO", section: "A.2" },
+  KLASTER_DOSSIER: { points: 3, class: "SEMI", section: "A.2" },
+  // A.3 Akses lebih dalam
+  DEEP_DIRLIST: { points: 2, class: "AUTO", section: "A.3" },
+  DEEP_SOURCEMAP: { points: 2, class: "AUTO", section: "A.3" },
+  DEEP_GIT: { points: 3, class: "AUTO", section: "A.3" },
+  DEEP_LOG: { points: 3, class: "AUTO", section: "A.3" },
+  DEEP_ENV: { points: 3, class: "AUTO", section: "A.3" },
+  DEEP_PMA: { points: 3, class: "SEMI", section: "A.3" },
+  DEEP_SQL: { points: 3, class: "AUTO", section: "A.3" },
+  DEEP_SOURCE: { points: 3, class: "SEMI", section: "A.3" },
+  DEEP_DATA: { points: 4, class: "SEMI", section: "A.3" },
+  DEEP_WRITE: { points: 4, class: "SEMI", section: "A.3" },
+  // A.4 Uang dan legal
+  LEGAL_CLAIM: { points: 2, class: "AUTO", section: "A.4" },
+  LEGAL_INCONSISTENT: { points: 3, class: "SEMI", section: "A.4" },
+  ADS_NETWORK: { points: 3, class: "AUTO", section: "A.4" },
+  ADS_REDIRECT: { points: 3, class: "AUTO", section: "A.4" },
+  ADS_AUDIT: { points: 3, class: "AUTO", section: "A.4" },
+  ADS_STORE: { points: 3, class: "AUTO", section: "A.4" },
+  PAY_BANK: { points: 4, class: "SEMI", section: "A.4" },
+  PAY_EWALLET: { points: 4, class: "SEMI", section: "A.4" },
+  PAY_QRIS: { points: 4, class: "SEMI", section: "A.4" },
+  PAY_VA: { points: 4, class: "AUTO", section: "A.4" },
+  PAY_MAP: { points: 4, class: "SEMI", section: "A.4" },
+  PAY_DOSSIER: { points: 4, class: "JURI", section: "A.4" },
+  // A.5 Tindakan terverifikasi (milestone: hanya nilai tertinggi yang dihitung)
+  ACT_TICKET: { points: 3, class: "SEMI", section: "A.5" },
+  ACT_ADUAN: { points: 3, class: "SEMI", section: "A.5" },
+  ACT_ACK: { points: 4, class: "SEMI", section: "A.5" },
+  ACT_AD: { points: 5, class: "JURI", section: "A.5" },
+  ACT_NXDOMAIN: { points: 5, class: "AUTO", section: "A.5" },
+  ACT_BLOCK: { points: 5, class: "AUTO", section: "A.5" },
+  ACT_MULTIRAIL: { points: 5, class: "SEMI", section: "A.5" },
+  ACT_FULL: { points: 5, class: "JURI", section: "A.5" },
 };
 
-/**
- * Kelas verifikasi tiap item: AUTO (diverifikasi mesin), SEMI, JURI (butuh penilaian juri).
- * PENTING: hanya JURI yang berasal dari spesifikasi tugas (PAY_DOSSIER, ACT_AD, ACT_FULL).
- * Pengelompokan AUTO/SEMI untuk kode lain adalah ASUMSI dari contoh dossier; cocokkan dengan Handbook
- * atau timpa per request lewat `scoring.item_classes`.
- */
-export const DEFAULT_CLASSES = {
-  EVID_BASIC: "AUTO",
-  LINK_ALT: "AUTO",
-  KLASTER_SIG2: "AUTO",
-  KLASTER_3: "AUTO",
-  ADS_NETWORK: "AUTO",
-  ADS_REDIRECT: "AUTO",
-  DEEP_ENV: "AUTO",
-  PAY_BANK: "SEMI",
-  PAY_QRIS: "SEMI",
-  PAY_VA: "SEMI",
-  PAY_DOSSIER: "JURI",
-  ACT_AD: "JURI",
-  ACT_FULL: "JURI",
-};
+/** Poin bawaan per kode. */
+export const DEFAULT_CATALOG = Object.fromEntries(Object.entries(ITEM_CATALOG).map(([k, v]) => [k, v.points]));
+/** Kelas verifikasi bawaan per kode. */
+export const DEFAULT_CLASSES = Object.fromEntries(Object.entries(ITEM_CATALOG).map(([k, v]) => [k, v.class]));
 
-/** Kelompok ACT_*: hanya nilai tertinggi yang dihitung (bukan dijumlahkan). */
-export const ACT_GROUP = [
-  "ACT_TICKET",
-  "ACT_ADUAN",
-  "ACT_ACK",
-  "ACT_AD",
-  "ACT_NXDOMAIN",
-  "ACT_BLOCK",
-  "ACT_MULTIRAIL",
-  "ACT_FULL",
-];
+/** Kelompok ACT_* (A.5): tidak dijumlahkan, hanya nilai tertinggi yang dihitung. */
+export const ACT_GROUP = Object.keys(ITEM_CATALOG).filter((k) => k.startsWith("ACT_"));
 
-/** Semua kode yang dikenal sistem penilai (punya poin bawaan, kelas, atau anggota kelompok ACT). */
-export const KNOWN_CODES = new Set([...Object.keys(DEFAULT_CATALOG), ...Object.keys(DEFAULT_CLASSES), ...ACT_GROUP]);
+/** Semua kode yang dikenal sistem penilai. */
+export const KNOWN_CODES = new Set(Object.keys(ITEM_CATALOG));
 
 export class ScoringError extends Error {
   constructor(message) {

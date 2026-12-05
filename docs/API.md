@@ -274,9 +274,9 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 3. Kelompok **ACT_*** (`ACT_TICKET`, `ACT_ADUAN`, `ACT_ACK`, `ACT_AD`, `ACT_NXDOMAIN`, `ACT_BLOCK`, `ACT_MULTIRAIL`, `ACT_FULL`) tidak dijumlahkan: hanya nilai tertinggi (seri = yang pertama).
 4. `total_points` = jumlah poin efektif; `capped_points` = `min(total_points, cap_per_cluster)` (satu submission = satu klaster).
 
-Catatan: poin bawaan hanya ada untuk kode di `GET /v1/item-codes` (`items`). Kode yang dikenal tetapi belum punya poin bawaan
-(`known_without_default_points`, mis. `PAY_DOSSIER`, `ACT_AD`) wajib diberi `points`. Pengelompokan AUTO/SEMI untuk kode selain JURI adalah
-asumsi dari contoh dossier; cocokkan dengan Handbook atau timpa lewat `scoring.item_classes`.
+Katalog resmi berisi **40 `item_code`** (A.1 Bukti dasar, A.2 Klaster, A.3 Akses lebih dalam, A.4 Uang dan legal, A.5 Tindakan),
+masing-masing dengan poin bawaan dan kelas verifikasi (23 AUTO, 14 SEMI, 3 JURI). Daftar lengkap: `GET /v1/item-codes`.
+Field `points` pada klaim hanya perlu diisi untuk kode di luar katalog atau untuk menimpa poin bawaan; kelas bisa ditimpa lewat `scoring.item_classes`.
 
 **Peringatan katalog:** `item_code` di luar daftar menghasilkan `warnings[]` (di `/v1/validate` dan `/v1/dossier`) karena sistem audit penerima
 kemungkinan tidak menilainya. Setel `scoring.strict_catalog: true` untuk menolaknya dengan `422`.

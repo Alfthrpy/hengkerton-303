@@ -67,5 +67,5 @@ Section 1 (`claims.json`) dibuat otomatis; section buatanmu bernomor mulai 2.
 
 ## Yang perlu kamu cek
 
-- Katalog poin (`src/scoring.js`) diambil dari contoh PDF. Cocokkan dengan Handbook; bisa ditimpa per request lewat `scoring.catalog`.
+- Katalog resmi 40 `item_code` (poin dan kelas AUTO/SEMI/JURI) ada di `src/scoring.js` (`ITEM_CATALOG`); bisa ditimpa per request lewat `scoring.catalog` dan `scoring.item_classes`.
 - Teks kop/footer acara bisa diubah lewat `branding`.
