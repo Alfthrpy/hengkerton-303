@@ -105,3 +105,36 @@ test("OpenAPI memuat semua endpoint dan skema payload", async () => {
   const ui = await app.inject({ method: "GET", url: "/swagger" });
   assert.match(ui.body, /SwaggerUIBundle/);
 });
+
+test("agent: /v1/validate dry-run, /v1/item-codes, /llms.txt, error berstruktur", async () => {
+  const ok = await app.inject({ method: "POST", url: "/v1/validate", payload: example() });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual([ok.json().valid, ok.json().total_points, ok.json().capped_points], [true, 32, 20]);
+
+  const codes = (await app.inject({ method: "GET", url: "/v1/item-codes" })).json();
+  assert.ok(codes.items.some((i) => i.item_code === "PAY_BANK" && i.points === 4));
+
+  const llms = await app.inject({ method: "GET", url: "/llms.txt" });
+  assert.match(llms.headers["content-type"], /text\/plain/);
+  assert.match(llms.body, /POST \/v1\/validate/);
+  assert.match(llms.body, /"submission_id": "SUB-000001"/);
+
+  // field tak dikenal ditolak (strict) dan error punya code + hint
+  const typo = example();
+  typo.claims[0].evidence_page = 3;
+  const bad = await app.inject({ method: "POST", url: "/v1/validate", payload: typo });
+  assert.equal(bad.statusCode, 400);
+  assert.equal(bad.json().code, "invalid_payload");
+  assert.ok(bad.json().hint);
+  assert.ok(bad.json().issues.some((i) => /evidence_page/.test(i.message)));
+
+  const unk = example();
+  unk.claims[0].item_code = "BARU_X";
+  const r422 = await app.inject({ method: "POST", url: "/v1/validate", payload: unk });
+  assert.equal(r422.statusCode, 422);
+  assert.equal(r422.json().code, "unknown_item_code");
+
+  const badJson = await app.inject({ method: "POST", url: "/v1/validate", headers: { "content-type": "application/json" }, payload: "{oops" });
+  assert.equal(badJson.statusCode, 400);
+  assert.equal(badJson.json().code, "invalid_json");
+});

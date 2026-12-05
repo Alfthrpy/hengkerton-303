@@ -1,0 +1,46 @@
+import { readFileSync } from "node:fs";
+
+const minimal = readFileSync(new URL("../examples/minimal.json", import.meta.url), "utf8").trim();
+
+/** Panduan ringkas untuk agent (format llms.txt). `base` = URL dasar layanan, `auth` = apakah API key dipakai. */
+export function buildLlmsTxt(base, auth) {
+  return `# Dossier PDF API
+
+> Kirim JSON data mentah submission, terima PDF "Dossier Temuan" dan claims.json. Nomor halaman bukti dihitung server dari hasil render, jadi PDF dan claims.json selalu konsisten.
+
+Base URL: ${base}
+Auth: ${auth ? "header \`Authorization: Bearer <API_KEY>\` wajib untuk semua /v1/*. Halaman informasi (/, /llms.txt, /docs, /swagger, /openapi.json, /healthz) terbuka." : "tidak ada"}
+OpenAPI 3.1: ${base}/openapi.json
+Swagger UI: ${base}/swagger
+Dokumen lengkap: ${base}/docs
+JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
+
+## Alur yang disarankan
+1. GET /v1/item-codes -> item_code valid beserta poinnya.
+2. Susun payload (contoh minimal di bawah; contoh lengkap 12 bagian ada di repo: examples/contoh-submission.json).
+3. POST /v1/validate -> cepat, TANPA render. Ulangi sampai {"valid": true}. Baca issues[].path dan hint untuk memperbaiki.
+4. POST /v1/dossier -> {"pages", "claims", "pdf_base64"}. PDF dan claims berasal dari satu render yang sama. Alternatif: POST /v1/dossier.pdf (biner PDF, header X-Pages) atau POST /v1/claims.json.
+5. Kirim PDF dan claims.json hasil server. Jangan menghitung atau mengisi evidence_page sendiri.
+
+## Aturan payload (penyebab 400 paling sering)
+- Strict: field yang tidak dikenal DITOLAK. Periksa ejaan; gunakan evidence_ref (bukan evidence_page).
+- Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.
+- item_code tidak boleh ganda. Kode yang tidak ada di /v1/item-codes wajib diberi "points".
+- found_at dan submitted_at: ISO-8601 dengan offset zona, mis. 2026-12-05T14:20:00+07:00.
+- Teks bebas: hanya markup \`kode\` (monospace). HTML tidak dirender, selalu di-escape.
+- Tipe blok section: paragraph, note, bullets, code, kv, table, screenshot. Bagian 1 (claims.json) dibuat otomatis; section buatan Anda bernomor mulai 2.
+- Screenshot: "image" = data URI base64 (png/jpeg/webp). URL tidak diambil. Tanpa image muncul kotak placeholder.
+- Batas: body 25 MB, 1 render sekitar 1 detik, maks 3 render paralel (sisanya antre).
+
+## Format error
+HTTP 4xx/5xx dengan JSON: {"error": "<pesan>", "code": "<kode>", "hint": "<langkah perbaikan>", "issues": [{"path": "claims.0.evidence_ref", "message": "..."}]}
+- 400 invalid_payload / invalid_json  -> perbaiki sesuai issues[].path
+- 401 unauthorized                     -> periksa header Authorization
+- 413 payload_too_large                -> kecilkan gambar
+- 422 unknown_item_code                -> isi "points" atau pakai kode dari /v1/item-codes
+- 500 render_failed                    -> coba lagi; jika berulang, laporkan ke pemilik layanan
+
+## Contoh payload minimal
+${minimal}
+`;
+}

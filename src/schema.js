@@ -19,33 +19,33 @@ const isoDate = z.iso.datetime({ offset: true });
 
 // ---- blok konten ---------------------------------------------------------
 
-const paragraph = z.object({
+const paragraph = z.strictObject({
   type: z.literal("paragraph"),
   text,
 });
 
-const note = z.object({
+const note = z.strictObject({
   type: z.literal("note"),
   text,
 });
 
-const bullets = z.object({
+const bullets = z.strictObject({
   type: z.literal("bullets"),
   items: z.array(text).min(1).max(100),
 });
 
-const code = z.object({
+const code = z.strictObject({
   type: z.literal("code"),
   text,
 });
 
 /** Tabel label/nilai tanpa header (mis. "Kata kunci promosi | ..."). */
-const kv = z.object({
+const kv = z.strictObject({
   type: z.literal("kv"),
   rows: z.array(z.tuple([shortText, text])).min(1).max(200),
 });
 
-const table = z.object({
+const table = z.strictObject({
   type: z.literal("table"),
   columns: z.array(shortText).min(1).max(12),
   rows: z.array(z.array(text).max(12)).max(1000),
@@ -55,10 +55,10 @@ const table = z.object({
   right_columns: z.array(z.number().int().min(0)).max(12).optional(),
 });
 
-const screenshot = z.object({
+const screenshot = z.strictObject({
   type: z.literal("screenshot"),
   /** Dipakai sebagai `evidence_ref` pada klaim. */
-  id: id.optional(),
+  id: id.optional().describe("Beri id jika screenshot ini dirujuk dari claims[].evidence_ref"),
   /** Mis. "Screenshot 01 | halaman utama, viewport 1440x900, seluruh halaman". */
   title: shortText,
   /** Baris keterangan di bawah judul (URL, waktu ambil, dst). */
@@ -70,7 +70,8 @@ const screenshot = z.object({
   image: z
     .string()
     .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "harus data URI png/jpeg/webp base64")
-    .optional(),
+    .optional()
+    .describe("Gambar sebagai data URI base64 (png/jpeg/webp). URL TIDAK diambil server. Kosong = kotak placeholder"),
 });
 
 const block = z.discriminatedUnion("type", [
@@ -83,9 +84,9 @@ const block = z.discriminatedUnion("type", [
   screenshot,
 ]);
 
-const section = z.object({
+const section = z.strictObject({
   /** Dipakai sebagai `evidence_ref` pada klaim. */
-  id: id.optional(),
+  id: id.optional().describe("Beri id jika section ini dirujuk dari claims[].evidence_ref. Harus unik di seluruh section dan screenshot"),
   title: shortText,
   /** Paksa mulai di halaman baru. */
   page_break_before: z.boolean().default(false),
@@ -94,14 +95,14 @@ const section = z.object({
 
 // ---- klaim ---------------------------------------------------------------
 
-const claim = z.object({
-  item_code: z.string().regex(/^[A-Z0-9_]+$/, "huruf besar, angka, '_'").max(40),
+const claim = z.strictObject({
+  item_code: z.string().regex(/^[A-Z0-9_]+$/, "huruf besar, angka, '_'").max(40).describe("Kode item klaim, mis. PAY_BANK. Daftar valid: GET /v1/item-codes"),
   /** Kolom "Dasar klaim" di tabel klaim. */
   basis: shortText,
   /** Wajib untuk item_code yang tidak ada di katalog poin bawaan. */
-  points: z.number().int().min(0).max(100).optional(),
+  points: z.number().int().min(0).max(100).optional().describe("Poin klaim. Opsional jika item_code ada di katalog (GET /v1/item-codes); WAJIB jika tidak"),
   /** `id` section atau screenshot yang menjadi bukti; halaman dihitung otomatis. */
-  evidence_ref: id,
+  evidence_ref: id.describe("id section ATAU screenshot yang menjadi bukti. Nomor halaman dihitung server; jangan isi nomor halaman sendiri"),
   /** Mis. nomor tiket abuse. Ikut ke claims.json. */
   ref_id: shortText.optional(),
 });
@@ -110,31 +111,31 @@ const claim = z.object({
 
 export const dossierSchema = z
   .object({
-    submission_id: z.string().regex(/^[A-Z0-9-]+$/, "mis. SUB-000123").max(40),
-    team: z.object({
+    submission_id: z.string().regex(/^[A-Z0-9-]+$/, "mis. SUB-000123").max(40).describe("ID submission: huruf besar, angka, '-'. Mis. SUB-000123"),
+    team: z.strictObject({
       name: shortText,
       members: z.number().int().min(1).max(50),
     }),
     seed_domain: z.string().min(1).max(253),
-    category: z.object({
+    category: z.strictObject({
       /** Nilai untuk `category_claim` di claims.json, mis. "judol". */
       code: z.string().max(40),
       /** Label yang tampil, mis. "Judi daring". */
       label: shortText,
     }),
-    found_at: isoDate,
-    submitted_at: isoDate,
-    cluster: z.object({
+    found_at: isoDate.describe("Waktu temuan, ISO-8601 DENGAN offset zona. Mis. 2026-12-05T14:20:00+07:00 (+07:00 tampil WIB)"),
+    submitted_at: isoDate.describe("Waktu submit, ISO-8601 dengan offset zona"),
+    cluster: z.strictObject({
       id: shortText,
       verified_domains: z.number().int().min(1).max(10_000),
     }),
     data_classification: shortText,
 
-    summary: text,
-    claims: z.array(claim).min(1).max(100),
+    summary: text.describe("Ringkasan temuan (satu paragraf). Markup inline: `kode` jadi monospace; HTML di-escape"),
+    claims: z.array(claim).min(1).max(100).describe("Klaim poin. item_code tidak boleh ganda; tiap evidence_ref harus menunjuk id section/screenshot yang ada di payload. Halaman bukti dihitung server"),
     integrity: z.array(text).max(20).default([]),
 
-    sections: z.array(section).min(1).max(50),
+    sections: z.array(section).min(1).max(50).describe("Bagian dokumen sesuai urutan. Dinomori otomatis mulai 2 (bagian 1 = blok claims.json, dibuat otomatis)"),
 
     // field tambahan untuk claims.json
     cluster_claim: z.array(z.string().max(253)).max(500).default([]),

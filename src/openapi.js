@@ -17,8 +17,8 @@ export function buildOpenApi({ authRequired }) {
     401: { description: "API key salah/kosong", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
     422: { description: "`item_code` tak dikenal dan `points` tidak diisi", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
   };
-  const post = (summary, description, okContent, extra = {}) => ({
-    post: { summary, description, requestBody: body, responses: { 200: { description: "OK", ...okContent, ...extra }, ...errors } },
+  const post = (operationId, summary, description, okContent, extra = {}) => ({
+    post: { operationId, summary, description, requestBody: body, responses: { 200: { description: "OK", ...okContent, ...extra }, ...errors } },
   });
 
   return {
@@ -28,18 +28,33 @@ export function buildOpenApi({ authRequired }) {
       version: "0.1.0",
       description:
         "Kirim data mentah submission, terima PDF Dossier Temuan. Nomor halaman bukti dihitung otomatis dari hasil render.\n\n" +
-        "Dokumentasi lengkap: `/docs`.",
+        "Dokumentasi lengkap: `/docs`. Panduan ringkas untuk agent: `/llms.txt`.\n\n" +
+        "Alur: `listItemCodes` -> susun payload -> `validatePayload` sampai valid -> `renderDossier`.",
     },
     ...(authRequired ? { security: [{ bearer: [] }] } : {}),
     paths: {
-      "/v1/dossier.pdf": post("Render PDF", "Header `X-Pages` berisi jumlah halaman.", {
+      "/v1/item-codes": {
+        get: {
+          operationId: "listItemCodes",
+          summary: "Daftar item_code valid dan poinnya",
+          description: "Panggil pertama kali untuk tahu kode klaim yang dikenal. Kode lain wajib diberi `points`.",
+          responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object", properties: { cap_per_cluster_default: { type: "integer" }, items: { type: "array", items: { type: "object", properties: { item_code: { type: "string" }, points: { type: "integer" } } } } } } } } } },
+        },
+      },
+      "/v1/validate": post(
+        "validatePayload",
+        "Dry-run: validasi payload dan hitung poin (tanpa render)",
+        "Cepat dan murah. Ulangi sampai `valid: true` sebelum memanggil endpoint render. Kesalahan dilaporkan di `issues[].path` dengan `hint`.",
+        { content: { "application/json": { schema: { type: "object", properties: { valid: { type: "boolean" }, total_points: { type: "integer" }, capped_points: { type: "integer" }, cap_per_cluster: { type: "integer" }, over_cap: { type: "boolean" }, claims: { type: "array", items: { type: "object" } } } } } } },
+      ),
+      "/v1/dossier.pdf": post("renderDossierPdf", "Render PDF", "Header `X-Pages` berisi jumlah halaman.", {
         content: { "application/pdf": { schema: { type: "string", format: "binary" } } },
         headers: { "X-Pages": { schema: { type: "integer" } } },
       }),
-      "/v1/claims.json": post("claims.json yang cocok dengan PDF", "Nomor `evidence_page` dihitung dari render payload yang sama.", {
+      "/v1/claims.json": post("renderClaimsJson", "claims.json yang cocok dengan PDF", "Nomor `evidence_page` dihitung dari render payload yang sama.", {
         content: { "application/json": { schema: { type: "object" } } },
       }),
-      "/v1/dossier": post("PDF (base64) + claims dalam satu render", "Menjamin claims dan PDF berasal dari render yang sama.", {
+      "/v1/dossier": post("renderDossier", "PDF (base64) + claims dalam satu render (disarankan untuk agent)", "Menjamin claims dan PDF berasal dari render yang sama. Decode `pdf_base64` untuk mendapat berkas PDF.", {
         content: {
           "application/json": {
             schema: {
@@ -54,20 +69,29 @@ export function buildOpenApi({ authRequired }) {
           },
         },
       }),
-      "/v1/dossier.html": post("HTML mentah (debug layout)", "", { content: { "text/html": { schema: { type: "string" } } } }),
+      "/v1/dossier.html": post("renderDossierHtml", "HTML mentah (debug layout)", "", { content: { "text/html": { schema: { type: "string" } } } }),
       "/v1/schema.json": {
-        get: { summary: "JSON Schema payload", responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" } } } } } },
+        get: { operationId: "getPayloadSchema", summary: "JSON Schema payload (dengan deskripsi tiap field)", responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" } } } } } },
       },
     },
     components: {
       securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Nilai `API_KEY` yang diset di server." } },
       schemas: {
         Dossier: payload,
-        Error: { type: "object", properties: { error: { type: "string" } } },
+        Error: {
+          type: "object",
+          properties: {
+            error: { type: "string" },
+            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed"] },
+            hint: { type: "string", description: "Langkah perbaikan" },
+          },
+        },
         ValidationError: {
           type: "object",
           properties: {
             error: { type: "string" },
+            code: { type: "string", const: "invalid_payload" },
+            hint: { type: "string" },
             issues: { type: "array", items: { type: "object", properties: { path: { type: "string" }, message: { type: "string" } } } },
           },
         },
