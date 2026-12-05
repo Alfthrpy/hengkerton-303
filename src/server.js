@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 import { dossierSchema } from "./schema.js";
 import { ScoringError } from "./scoring.js";
@@ -22,6 +23,9 @@ export function buildServer() {
   });
 
   app.get("/healthz", async () => ({ ok: true }));
+
+  // JSON Schema dari skema input yang sama dengan validasi (selalu sinkron).
+  app.get("/v1/schema.json", async () => z.toJSONSchema(dossierSchema, { io: "input" }));
 
   /** Validasi + render. Mengembalikan hasil render atau mengirim error 400/422. */
   async function render(req, reply) {

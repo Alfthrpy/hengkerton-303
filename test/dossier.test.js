@@ -87,3 +87,10 @@ test("input tidak valid -> 400 dengan daftar masalah", async () => {
   assert.equal(res.statusCode, 400);
   assert.ok(res.json().issues.length > 0);
 });
+
+test("contoh payload di examples/ valid", () => {
+  for (const f of ["contoh-submission.json", "minimal.json"]) {
+    const r = dossierSchema.safeParse(JSON.parse(readFileSync(new URL(`../examples/${f}`, import.meta.url))));
+    assert.ok(r.success, f);
+  }
+});

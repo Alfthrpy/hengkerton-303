@@ -1,0 +1,136 @@
+# API Dossier PDF
+
+Base URL (lokal): `http://localhost:3000`. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
+
+Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <API_KEY>` (kecuali `/healthz`).
+
+## Endpoint
+
+| Method | Path | Respons |
+|---|---|---|
+| POST | `/v1/dossier.pdf` | `application/pdf`. Header `X-Pages` = jumlah halaman |
+| POST | `/v1/claims.json` | `claims.json` yang nomor halamannya cocok dengan PDF dari payload yang sama |
+| POST | `/v1/dossier` | `{ submission_id, pages, claims, pdf_base64 }` — PDF dan claims dari satu render |
+| POST | `/v1/dossier.html` | HTML mentah (debug layout) |
+| GET | `/v1/schema.json` | JSON Schema payload (dibuat dari validator yang sama) |
+| GET | `/healthz` | `{ "ok": true }` |
+
+## Payload minimal
+
+File: `examples/minimal.json`
+
+```json
+{
+  "submission_id": "SUB-000001",
+  "team": { "name": "Tim Contoh", "members": 2 },
+  "seed_domain": "contoh.example",
+  "category": { "code": "judol", "label": "Judi daring" },
+  "found_at": "2026-12-05T14:20:00+07:00",
+  "submitted_at": "2026-12-05T15:02:00+07:00",
+  "cluster": { "id": "CL-00001", "verified_domains": 1 },
+  "data_classification": "Publik",
+  "summary": "Situs `contoh.example` adalah portal judi daring.",
+  "claims": [
+    { "item_code": "EVID_BASIC", "basis": "Domain aktif + screenshot + ringkasan", "evidence_ref": "ss-01" }
+  ],
+  "cluster_claim": ["contoh.example"],
+  "tools_used": ["curl"],
+  "contact": "ketua@example.com",
+  "sections": [
+    {
+      "title": "Bukti situs aktif",
+      "blocks": [
+        { "type": "paragraph", "text": "Situs merespons `HTTP 200` saat diperiksa." },
+        { "type": "screenshot", "id": "ss-01", "title": "Screenshot 01 | halaman utama",
+          "caption": ["URL: https://contoh.example/ | diambil 5 Des 2026 14:21 WIB"] }
+      ]
+    }
+  ]
+}
+```
+
+```bash
+curl -X POST "$BASE/v1/dossier.pdf" \
+  -H 'content-type: application/json' -H "authorization: Bearer $API_KEY" \
+  --data @examples/minimal.json -o dossier.pdf
+```
+
+Payload lengkap (12 section, 11 klaim, setara PDF contoh): `examples/contoh-submission.json`.
+
+## Field
+
+### Level atas
+
+| Field | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `submission_id` | string | ya | huruf besar/angka/`-`, mis. `SUB-000123` |
+| `team` | `{name, members}` | ya | |
+| `seed_domain` | string | ya | |
+| `category` | `{code, label}` | ya | `code` → `category_claim` di claims.json; `label` tampil di PDF |
+| `found_at`, `submitted_at` | ISO-8601 **dengan offset** | ya | `+07:00` tampil "WIB", `+08:00` "WITA", `+09:00` "WIT" |
+| `cluster` | `{id, verified_domains}` | ya | |
+| `data_classification` | string | ya | |
+| `summary` | string | ya | |
+| `claims[]` | lihat bawah | ya | min. 1, `item_code` tidak boleh ganda |
+| `integrity[]` | string[] | tidak | poin-poin "Pernyataan integritas" |
+| `sections[]` | lihat bawah | ya | bernomor otomatis mulai 2 (section 1 = claims.json, otomatis) |
+| `cluster_claim[]` | string[] | tidak | domain klaster di claims.json |
+| `cluster_claim_note` | string | tidak | bawaan: catatan otomatis bila `cluster_claim` < `verified_domains` |
+| `tools_used[]`, `ai_used[]` | string[] | tidak | |
+| `contact` | string | ya | |
+| `closing_statement` | string | tidak | paragraf "Pernyataan penutup" |
+| `scoring` | `{cap_per_cluster?, handbook_ref?, catalog?}` | tidak | bawaan cap 20, "Handbook Bagian 6" |
+| `branding` | `{title?, subtitle?, footer?}` | tidak | teks kop dan footer acara |
+
+### `claims[]`
+
+| Field | Keterangan |
+|---|---|
+| `item_code` | mis. `PAY_BANK` |
+| `basis` | teks kolom "Dasar klaim" |
+| `evidence_ref` | `id` dari section **atau** screenshot yang jadi bukti. Halamannya dihitung server |
+| `points` | opsional bila `item_code` ada di katalog bawaan; **wajib** bila tidak |
+| `ref_id` | opsional (mis. nomor tiket); ikut ke claims.json |
+
+Katalog bawaan: `EVID_BASIC`=1, `LINK_ALT`=2, `KLASTER_SIG2`=2, `KLASTER_3`=3, `PAY_BANK`/`PAY_QRIS`/`PAY_VA`=4,
+`ADS_NETWORK`/`ADS_REDIRECT`/`DEEP_ENV`/`ACT_TICKET`=3. Total di atas `cap_per_cluster` otomatis dipotong dan
+catatan cap ditampilkan.
+
+### `sections[]`
+
+`{ id?, title, page_break_before?, blocks[] }`. Beri `id` bila ingin dirujuk dari `evidence_ref`.
+
+### Tipe blok
+
+| `type` | Field | Hasil |
+|---|---|---|
+| `paragraph` | `text` | paragraf |
+| `note` | `text` | catatan miring kecil |
+| `bullets` | `items[]` | daftar |
+| `code` | `text` | blok monospace (baris baru dipertahankan) |
+| `kv` | `rows: [[label, nilai], ...]` | tabel label/nilai |
+| `table` | `columns[]`, `rows[][]`, `mono_columns?`, `right_columns?` | tabel dengan header; kolom diindeks dari 0 |
+| `screenshot` | `id?`, `title`, `caption[]?`, `image?` | gambar, atau kotak placeholder bila `image` kosong |
+
+Semua teks mendukung satu markup: `` `kode` `` → monospace. HTML selalu di-escape.
+
+`image` = data URI `data:image/png;base64,...` (png/jpeg/webp). URL tidak diambil server. Tinggi maksimum 150 mm,
+proporsi dijaga.
+
+## Error
+
+| Status | Penyebab | Contoh body |
+|---|---|---|
+| 400 | payload tidak valid | `{"error":"input tidak valid","issues":[{"path":"claims.0.evidence_ref","message":"tidak ada section/screenshot dengan id 'nope'"}]}` |
+| 401 | `API_KEY` salah/kosong | `{"error":"unauthorized"}` |
+| 413 | body > batas | |
+| 422 | `item_code` tak dikenal tanpa `points` | `{"error":"item_code 'BARU_X' tidak ada di katalog poin; isi field 'points' pada klaim ini"}` |
+| 500 | render gagal | `{"error":"gagal merender dossier"}` |
+
+## Catatan
+
+- Nomor halaman bukti dihitung dari hasil render (render diulang sampai stabil). Pakai `/v1/claims.json` atau
+  `/v1/dossier` untuk mendapat `claims.json` yang dijamin cocok dengan PDF. Jangan menyalin angka dari payload lain.
+- Section yang `page_break_before: true` mulai di halaman baru; lainnya mengalir. Screenshot dan baris tabel tidak
+  dipotong di tengah, jadi bisa meninggalkan ruang kosong di akhir halaman.
+- Satu render memakan ±0,5–1 detik. Maks `MAX_CONCURRENCY` (3) render paralel; sisanya antre.
