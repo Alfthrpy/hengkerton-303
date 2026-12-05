@@ -18,6 +18,7 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 | Method | Path | Respons |
 |---|---|---|
 | GET | `/v1/item-codes` | daftar `item_code` valid + poin |
+| GET | `/v1/example` | payload contoh siap kirim (`?kind=full` bawaan, 12 bagian; atau `minimal`) |
 | POST | `/v1/validate` | **dry-run**: validasi payload + hitung poin, tanpa render (cepat) |
 | POST | `/v1/dossier.pdf` | `application/pdf`. Header `X-Pages` = jumlah halaman |
 | POST | `/v1/claims.json` | `claims.json` yang nomor halamannya cocok dengan PDF dari payload yang sama |
@@ -39,7 +40,7 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 
 ## Untuk agent
 
-Mulai dari `GET /llms.txt`. Alur yang disarankan: `GET /v1/item-codes` → susun payload → `POST /v1/validate`
+Mulai dari `GET /llms.txt`. Alur yang disarankan: `GET /v1/item-codes` → `GET /v1/example` (ubah isinya) → susun payload → `POST /v1/validate`
 sampai `valid: true` → `POST /v1/dossier` (PDF base64 + claims dari satu render). Payload **strict**: field yang tidak
 dikenal ditolak dengan `400`, jadi salah ketik (mis. `evidence_page` alih-alih `evidence_ref`) langsung ketahuan.
 Setiap field di `/v1/schema.json` punya deskripsi.
@@ -111,7 +112,7 @@ Payload lengkap (12 section, 11 klaim, setara PDF contoh): `examples/contoh-subm
 | `contact` | string | ya | |
 | `closing_statement` | string | tidak | paragraf "Pernyataan penutup" |
 | `scoring` | `{cap_per_cluster?, handbook_ref?, catalog?}` | tidak | bawaan cap 20, "Handbook Bagian 6" |
-| `branding` | `{title?, subtitle?, footer?}` | tidak | teks kop dan footer acara |
+| `branding` | `{title?, subtitle?, footer?}` | tidak | teks kop dan footer. **Bila dikosongkan memakai bawaan Hackathon 303 / IMPHNEN**; isi sendiri untuk acara lain |
 
 ### `claims[]`
 

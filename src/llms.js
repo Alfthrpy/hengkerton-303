@@ -17,10 +17,14 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 
 ## Alur yang disarankan
 1. GET /v1/item-codes -> item_code valid beserta poinnya.
-2. Susun payload (contoh minimal di bawah; contoh lengkap 12 bagian ada di repo: examples/contoh-submission.json).
-3. POST /v1/validate -> cepat, TANPA render. Ulangi sampai {"valid": true}. Baca issues[].path dan hint untuk memperbaiki.
-4. POST /v1/dossier -> {"pages", "claims", "pdf_base64"}. PDF dan claims berasal dari satu render yang sama. Alternatif: POST /v1/dossier.pdf (biner PDF, header X-Pages) atau POST /v1/claims.json.
-5. Kirim PDF dan claims.json hasil server. Jangan menghitung atau mengisi evidence_page sendiri.
+2. Susun payload. Mulai dari contoh: GET /v1/example (lengkap, 12 bagian, semua tipe blok) atau GET /v1/example?kind=minimal; ubah isinya, jangan mengarang struktur. Contoh minimal juga ada di bagian bawah halaman ini.
+3. POST /v1/validate -> cepat, TANPA render dan tidak dihitung sebagai render (aman dipanggil berulang). Ulangi sampai {"valid": true}. Baca issues[].path dan hint untuk memperbaiki.
+4. Render. Pilih salah satu:
+   - POST /v1/dossier -> {"pages", "claims", "pdf_base64"}. PDF dan claims dari satu render yang sama. Pilih ini bila Anda butuh PDF DAN claims.json sekaligus (disarankan untuk agent).
+   - POST /v1/dossier.pdf -> biner PDF (header X-Pages). Pilih ini bila hanya butuh berkas PDF dan bisa langsung menyimpannya.
+   - POST /v1/claims.json -> hanya claims.json.
+   - POST /v1/dossiers -> render DAN simpan di server (lihat bagian di bawah); dipakai bila dossier akan dikirim ke tujuan akhir.
+5. Pakai hasil server apa adanya (PDF + claims.json). Jangan menghitung atau mengisi evidence_page sendiri. Langkah ini TIDAK mengirim apa pun ke tujuan akhir; pengiriman hanya terjadi lewat POST /v1/dossiers/{id}/submit (lihat bagian di bawah).
 
 ## Menyimpan dan mengirim (opsional)
 - POST /v1/dossiers -> render + SIMPAN sebagai revisi baru; respons berisi metadata dan links (pdf, claims, payload, submit). Tambahkan ?submit=true untuk langsung mengantrekan pengiriman.
@@ -33,6 +37,7 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 - Cek GET /v1/storage sebelum mengandalkan data tersimpan: durable=false berarti data hilang saat server restart.
 
 ## Aturan payload (penyebab 400 paling sering)
+- Opsional "branding" (title, subtitle, footer): bila dikosongkan, kop dan footer memakai bawaan "HACKATHON 303 | BERANTAS WEB ILEGAL DI INDO / IMPHNEN ...". Isi sendiri bila acaranya lain.
 - Strict: field yang tidak dikenal DITOLAK. Periksa ejaan; gunakan evidence_ref (bukan evidence_page).
 - Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.
 - item_code tidak boleh ganda. Kode yang tidak ada di /v1/item-codes wajib diberi "points".
