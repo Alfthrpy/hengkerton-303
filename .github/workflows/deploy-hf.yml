@@ -1,0 +1,69 @@
+name: Test & deploy ke Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  HF_SPACE: PetaniHandal/timeline-detector
+  HF_USER: PetaniHandal
+
+concurrency:
+  group: deploy-hf
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-liberation
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pastikan secret tersedia
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DOSSIER_API_KEY: ${{ secrets.DOSSIER_API_KEY }}
+        run: |
+          [ -n "$HF_TOKEN" ] || { echo "::error::secret HF_TOKEN kosong (Settings > Secrets and variables > Actions)"; exit 1; }
+          [ -n "$DOSSIER_API_KEY" ] || { echo "::error::secret DOSSIER_API_KEY kosong; isi dengan string acak panjang"; exit 1; }
+
+      - name: Pasang API_KEY sebagai secret Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DOSSIER_API_KEY: ${{ secrets.DOSSIER_API_KEY }}
+        run: |
+          jq -n --arg v "$DOSSIER_API_KEY" '{key:"API_KEY", value:$v}' |
+          curl -fsS -X POST "https://huggingface.co/api/spaces/$HF_SPACE/secrets" \
+            -H "Authorization: Bearer $HF_TOKEN" -H 'content-type: application/json' --data @- >/dev/null
+          echo "secret API_KEY terpasang"
+
+      - name: Push ke Space (commit baru di atas riwayat yang ada, tanpa force)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          git clone --depth 1 "https://$HF_USER:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" /tmp/space
+          find /tmp/space -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r Dockerfile .dockerignore package.json package-lock.json src docs examples /tmp/space/
+          {
+            printf -- '---\ntitle: Dossier PDF Service\nemoji: 📄\ncolorFrom: gray\ncolorTo: gray\nsdk: docker\napp_port: 7860\npinned: false\n---\n\n'
+            cat README.md
+          } > /tmp/space/README.md
+          cd /tmp/space
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy ${GITHUB_SHA::7}: dossier PDF service" || { echo "tidak ada perubahan"; exit 0; }
+          git push origin HEAD:main

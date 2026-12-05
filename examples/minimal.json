@@ -1,0 +1,26 @@
+{
+  "submission_id": "SUB-000001",
+  "team": { "name": "Tim Contoh", "members": 2 },
+  "seed_domain": "contoh.example",
+  "category": { "code": "judol", "label": "Judi daring" },
+  "found_at": "2026-12-05T14:20:00+07:00",
+  "submitted_at": "2026-12-05T15:02:00+07:00",
+  "cluster": { "id": "CL-00001", "verified_domains": 1 },
+  "data_classification": "Publik",
+  "summary": "Situs `contoh.example` adalah portal judi daring.",
+  "claims": [
+    { "item_code": "EVID_BASIC", "basis": "Domain aktif + screenshot + ringkasan", "evidence_ref": "ss-01" }
+  ],
+  "cluster_claim": ["contoh.example"],
+  "tools_used": ["curl"],
+  "contact": "ketua@example.com",
+  "sections": [
+    {
+      "title": "Bukti situs aktif",
+      "blocks": [
+        { "type": "paragraph", "text": "Situs merespons `HTTP 200` saat diperiksa." },
+        { "type": "screenshot", "id": "ss-01", "title": "Screenshot 01 | halaman utama", "caption": ["URL: https://contoh.example/ | diambil 5 Des 2026 14:21 WIB"] }
+      ]
+    }
+  ]
+}

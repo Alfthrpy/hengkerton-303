@@ -15,7 +15,9 @@ npm run example                               # render examples/contoh-submissio
 npm test
 ```
 
-Atau `docker build -t dossier-pdf .` (belum diuji build-nya di lingkungan pengembangan ini).
+Image Docker (`Dockerfile`, port 7860) dipakai untuk HF Spaces. Deploy otomatis lewat `.github/workflows/deploy-hf.yml`
+saat push ke `main`: butuh secret GitHub `HF_TOKEN` (token tulis HF) dan `DOSSIER_API_KEY` (diset sebagai secret `API_KEY` di Space).
+Dokumentasi API: [`docs/API.md`](docs/API.md).
 
 ## Endpoint
 
