@@ -51,12 +51,12 @@ export function createQueue(store, { maxAttempts = 5, now = () => Date.now() } =
     complete: (job, result) => store.saveJob({ ...job, state: "done", result, last_error: null, updated_at: iso(now()) }),
 
     /** Gagal: jadwalkan ulang dengan backoff eksponensial, atau `failed` bila habis percobaan / tak bisa diulang. */
-    async fail(job, message, { retryable = true } = {}) {
+    async fail(job, message, { retryable = true, minDelayMs = 0 } = {}) {
       const t = now();
       if (!retryable || job.attempts >= job.max_attempts) {
         return store.saveJob({ ...job, state: "failed", last_error: message, updated_at: iso(t) });
       }
-      const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (job.attempts - 1));
+      const delay = Math.max(minDelayMs, Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (job.attempts - 1)));
       return store.saveJob({ ...job, state: "pending", last_error: message, run_at: iso(t + delay), updated_at: iso(t) });
     },
 

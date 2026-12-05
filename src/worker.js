@@ -4,7 +4,7 @@ const MAX_PER_TICK = 10;
  * Worker pengiriman: tiap `intervalMs` mengambil job yang jatuh tempo dan mengirimnya lewat sink.
  * Berjalan di proses yang sama dengan API (Space 1 replika), jadi tidak perlu infrastruktur tambahan.
  */
-export function createWorker({ store, queue, getSink, intervalMs, log = {} }) {
+export function createWorker({ store, queue, throttle, getSink, intervalMs, now = () => Date.now(), log = {} }) {
   const state = { running: false, ticking: false, last_tick_at: null, last_error: null, processed: 0, succeeded: 0, failed_attempts: 0 };
   let timer = null;
 
@@ -24,6 +24,8 @@ export function createWorker({ store, queue, getSink, intervalMs, log = {} }) {
       return;
     }
     const sink = getSink();
+    // Dicatat SEBELUM mengirim: jendela laju terpakai walau proses mati di tengah kirim.
+    await throttle.record();
     try {
       const result = await sink.submit({ meta, claimsText: claims.toString("utf8"), pdf });
       await queue.complete(job, { sink: sink.name, ...result });
@@ -36,7 +38,8 @@ export function createWorker({ store, queue, getSink, intervalMs, log = {} }) {
     } catch (err) {
       state.failed_attempts++;
       const retryable = err.retryable !== false;
-      const after = await queue.fail(job, err.message, { retryable });
+      if (err.retryAfterMs) await throttle.block(now() + err.retryAfterMs);
+      const after = await queue.fail(job, err.message, { retryable, minDelayMs: err.retryAfterMs ?? 0 });
       await markSubmission(job, {
         state: after.state === "failed" ? "failed" : "retrying",
         sink: sink.name,
@@ -55,6 +58,8 @@ export function createWorker({ store, queue, getSink, intervalMs, log = {} }) {
     try {
       state.last_tick_at = new Date().toISOString();
       for (; n < MAX_PER_TICK; n++) {
+        // Batas laju: tanpa izin, jangan ambil job (biarkan tetap pending).
+        if (!(await throttle.check()).allowed) break;
         const job = await queue.claimDue();
         if (!job) break;
         await handle(job);

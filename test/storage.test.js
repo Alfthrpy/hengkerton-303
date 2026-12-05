@@ -8,7 +8,8 @@ import { buildServer } from "../src/server.js";
 import { Store, sha256 } from "../src/store.js";
 import { createQueue } from "../src/queue.js";
 import { createWorker } from "../src/worker.js";
-import { createSink, SinkError } from "../src/sinks.js";
+import { createSink, SinkError, parseRetryAfter } from "../src/sinks.js";
+import { createThrottle } from "../src/throttle.js";
 
 const example = () => JSON.parse(readFileSync(new URL("../examples/contoh-submission.json", import.meta.url)));
 const tmp = () => mkdtempSync(join(tmpdir(), "dossier-st-"));
@@ -60,12 +61,17 @@ test("store: DATA_DIR tak bisa ditulis -> turun ke disk sementara dan melapor", 
 
 // ---- antrean + worker ------------------------------------------------------
 
-function setup(sink) {
-  let t = Date.parse("2026-12-06T00:00:00Z");
-  const store = new Store(mk());
-  const queue = createQueue(store, { maxAttempts: 3, now: () => t });
-  const worker = createWorker({ store, queue, getSink: () => sink, intervalMs: 0 });
-  return { store, queue, worker, advance: (ms) => (t += ms), now: () => t };
+const T0 = Date.parse("2026-12-06T00:00:00Z");
+
+/** minIntervalMs = 0 supaya tes non-throttle tidak terhalang batas laju. */
+function setup(sink, { minIntervalMs = 0, dir } = {}) {
+  let t = T0;
+  const store = new Store(dir ?? mk());
+  const clock = () => t;
+  const queue = createQueue(store, { maxAttempts: 3, now: clock });
+  const throttle = createThrottle(store, { minIntervalMs, now: clock });
+  const worker = createWorker({ store, queue, throttle, getSink: () => sink, intervalMs: 0, now: clock });
+  return { store, queue, throttle, worker, advance: (ms) => (t += ms), now: clock, rebuild: () => setup(sink, { minIntervalMs, dir: store.dir }) };
 }
 
 test("worker dry-run: tidak mengirim keluar, meta ditandai dry_run", async () => {
@@ -124,14 +130,16 @@ test("dossier dihapus sebelum job jalan -> job failed, tidak dicoba ulang", asyn
 
 // ---- sink webhook (server tiruan lokal) ------------------------------------
 
-function mockServer(statuses) {
+function mockServer(statuses, headersByIndex = {}) {
   const seen = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       seen.push({ headers: req.headers, body: Buffer.concat(chunks) });
-      res.statusCode = statuses[Math.min(seen.length - 1, statuses.length - 1)];
+      const idx = Math.min(seen.length - 1, statuses.length - 1);
+      res.statusCode = statuses[idx];
+      for (const [k, v] of Object.entries(headersByIndex[idx] ?? {})) res.setHeader(k, v);
       res.end(`balasan ${res.statusCode}`);
     });
   });
@@ -286,4 +294,138 @@ test("swagger: teks biasa untuk agent ada di HTML", async () => {
   const html = (await app.inject({ method: "GET", url: "/swagger" })).body;
   assert.match(html, /<noscript>[\s\S]*llms\.txt[\s\S]*openapi\.json/);
   assert.match(html, /rel="alternate" type="application\/json" href="openapi\.json"/);
+});
+
+// ---- batas laju: 1 submission per 5 menit ------------------------------------
+
+const FIVE_MIN = 300_000;
+async function queued(env, n = 3, opts = {}) {
+  const ctx = setup(createSink(env), { minIntervalMs: FIVE_MIN, ...opts });
+  await ctx.store.init();
+  const jobs = [];
+  for (let i = 1; i <= n; i++) {
+    const m = await save(ctx.store, `SUB-00000${i}`);
+    jobs.push((await ctx.queue.enqueue({ submission_id: m.submission_id, rev: m.rev, runAt: T0 + i })).job);
+  }
+  ctx.advance(10); // semua jatuh tempo
+  return { ...ctx, jobs };
+}
+
+test("laju: hanya 1 pengiriman per 5 menit untuk SEMUA dossier; sisanya tetap pending", async () => {
+  const { store, worker, advance, jobs } = await queued({});
+  assert.equal(await worker.tickOnce(), 1); // pertama langsung
+  assert.equal(await worker.tickOnce(), 0); // diblokir
+  assert.equal((await store.getJob(jobs[1].id)).state, "pending");
+  advance(FIVE_MIN - 1);
+  assert.equal(await worker.tickOnce(), 0); // 1 ms sebelum jendela terbuka
+  advance(1);
+  assert.equal(await worker.tickOnce(), 1);
+  assert.equal(await worker.tickOnce(), 0);
+  advance(FIVE_MIN);
+  assert.equal(await worker.tickOnce(), 1);
+  assert.deepEqual((await store.listJobs()).map((j) => j.state), ["done", "done", "done"]);
+  // urutan kirim = urutan run_at (yang tertua dulu)
+  const sentAt = (await store.listJobs()).sort((a, b) => a.run_at.localeCompare(b.run_at)).map((j) => j.updated_at);
+  assert.ok(sentAt[0] < sentAt[1] && sentAt[1] < sentAt[2]);
+});
+
+test("laju: restart proses tidak membuka jendela baru (state disimpan di DATA_DIR)", async () => {
+  const first = await queued({});
+  assert.equal(await first.worker.tickOnce(), 1);
+  first.advance(60_000);
+  const second = first.rebuild(); // proses baru, penyimpanan sama
+  await second.store.init();
+  second.advance(first.now() - T0); // jam yang sama
+  assert.equal(await second.worker.tickOnce(), 0);
+  second.advance(FIVE_MIN - 60_000);
+  assert.equal(await second.worker.tickOnce(), 1);
+});
+
+test("laju: percobaan yang GAGAL tetap memakai jendela; retry tidak menyalip batas", async () => {
+  const srv = await mockServer([500, 200, 200]);
+  const { store, worker, advance, jobs } = await queued(
+    { SUBMIT_SINK: "webhook", SUBMIT_URL: srv.url, SUBMIT_ALLOW_HTTP: "true" },
+    2,
+  );
+  assert.equal(await worker.tickOnce(), 1); // job 1 -> 500, dijadwalkan ulang +30 dtk
+  assert.equal((await store.getJob(jobs[0].id)).state, "pending");
+  advance(31_000); // backoff job 1 lewat, tapi jendela 5 menit belum
+  assert.equal(await worker.tickOnce(), 0);
+  assert.equal(srv.seen.length, 1);
+  advance(FIVE_MIN);
+  await worker.tickOnce(); // job 2 (due lebih dulu daripada retry job 1)
+  advance(FIVE_MIN);
+  await worker.tickOnce();
+  srv.close();
+  assert.equal(srv.seen.length, 3);
+  assert.deepEqual((await store.listJobs()).map((j) => j.state), ["done", "done"]);
+});
+
+test("laju: 429 + Retry-After lebih panjang dari interval menunda semua pengiriman", async () => {
+  const srv = await mockServer([429, 200, 200], { 0: { "retry-after": "900" } });
+  const { store, throttle, worker, advance, now, jobs } = await queued(
+    { SUBMIT_SINK: "webhook", SUBMIT_URL: srv.url, SUBMIT_ALLOW_HTTP: "true" },
+    2,
+  );
+  await worker.tickOnce(); // 429
+  const j1 = await store.getJob(jobs[0].id);
+  assert.equal(j1.state, "pending");
+  assert.ok(Date.parse(j1.run_at) >= now() + 900_000);
+  assert.equal((await throttle.check()).waitMs, 900_000);
+
+  advance(FIVE_MIN + 1000); // lewat interval, belum lewat Retry-After
+  assert.equal(await worker.tickOnce(), 0);
+  advance(FIVE_MIN * 2 + 1000); // total > 900 dtk
+  assert.equal(await worker.tickOnce(), 1);
+  srv.close();
+  assert.equal(srv.seen.length, 2);
+});
+
+test("laju: job tanpa dossier tidak memakai jendela (tidak ada pengiriman nyata)", async () => {
+  const { store, worker, jobs } = await queued({}, 2);
+  await store.deleteDossier("SUB-000001"); // job 1 yatim
+  assert.equal(await worker.tickOnce(), 2); // job 1 gagal tanpa kirim, job 2 terkirim di tick yang sama
+  assert.equal((await store.getJob(jobs[0].id)).state, "failed");
+  assert.equal((await store.getJob(jobs[1].id)).state, "done");
+});
+
+test("parseRetryAfter: detik, tanggal HTTP, tidak valid, dan batas 1 jam", () => {
+  assert.equal(parseRetryAfter("120"), 120_000);
+  assert.equal(parseRetryAfter(new Date(1_000_000 + 60_000).toUTCString(), 1_000_000), 60_000);
+  assert.equal(parseRetryAfter("abc"), null);
+  assert.equal(parseRetryAfter(""), null);
+  assert.equal(parseRetryAfter("0"), null);
+  assert.equal(parseRetryAfter("999999"), 3_600_000);
+});
+
+test("API: bawaan 5 menit, estimasi waktu kirim tiap job bertambah per interval, /v1/worker melapor", async () => {
+  const app = buildServer({ dataDir: mk(), workerIntervalMs: 0 });
+  after(() => app.close());
+  const ids = [];
+  for (const id of ["SUB-000001", "SUB-000002"]) {
+    const p = JSON.parse(readFileSync(new URL("../examples/minimal.json", import.meta.url)));
+    p.submission_id = id;
+    const r = await app.inject({ method: "POST", url: "/v1/dossiers", payload: p });
+    assert.equal(r.statusCode, 201);
+    ids.push(id);
+  }
+  const a = (await app.inject({ method: "POST", url: `/v1/dossiers/${ids[0]}/submit` })).json();
+  await new Promise((r) => setTimeout(r, 20));
+  const b = (await app.inject({ method: "POST", url: `/v1/dossiers/${ids[1]}/submit` })).json();
+  assert.equal(a.min_interval_seconds, 300);
+  const gap = Date.parse(b.estimated_submit_at) - Date.parse(a.estimated_submit_at);
+  assert.ok(gap >= 299_000 && gap <= 301_000, `selisih estimasi ${gap}`);
+
+  const w0 = (await app.inject({ method: "GET", url: "/v1/worker" })).json();
+  assert.equal(w0.min_interval_seconds, 300);
+  assert.equal(w0.can_submit_now, true);
+  assert.equal(w0.pending_jobs, 2);
+
+  assert.equal(await app.worker.tickOnce(), 1); // hanya satu dari dua
+  const w1 = (await app.inject({ method: "GET", url: "/v1/worker" })).json();
+  assert.equal(w1.can_submit_now, false);
+  assert.equal(w1.pending_jobs, 1);
+  const wait = Date.parse(w1.next_submit_allowed_at) - Date.now();
+  assert.ok(wait > 290_000 && wait <= 300_000, `tunggu ${wait}`);
+  assert.equal(await app.worker.tickOnce(), 0);
 });

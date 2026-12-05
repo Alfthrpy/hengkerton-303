@@ -26,6 +26,7 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 - POST /v1/dossiers -> render + SIMPAN sebagai revisi baru; respons berisi metadata dan links (pdf, claims, payload, submit). Tambahkan ?submit=true untuk langsung mengantrekan pengiriman.
 - GET /v1/dossiers, GET /v1/dossiers/{id}[?rev=], GET /v1/dossiers/{id}/pdf, DELETE /v1/dossiers/{id}[?rev=] (permanen).
 - POST /v1/dossiers/{id}/submit[?rev=&run_at=ISO8601+offset] -> antrekan pengiriman, opsional terjadwal. GET /v1/jobs, GET /v1/jobs/{id}, DELETE /v1/jobs/{id} (batalkan yang pending).
+- BATAS LAJU: tujuan hanya menerima 1 submission per 5 menit, global untuk semua dossier. Job diantrekan dan dikirim satu per satu; N dossier butuh sekitar N x 5 menit. Respons submit memuat estimated_submit_at; GET /v1/worker memuat next_submit_allowed_at dan pending_jobs. Jangan mengulang-ulang submit: job aktif yang sama tidak digandakan.
 - Pengiriman memakai sink yang dikonfigurasi server. Bawaan "dry-run": TIDAK mengirim ke mana pun, hanya menandai submission.state="dry_run". Cek GET /v1/worker untuk sink aktif.
 - Cek GET /v1/storage sebelum mengandalkan data tersimpan: durable=false berarti data hilang saat server restart.
 

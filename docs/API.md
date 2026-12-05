@@ -178,6 +178,20 @@ Status job: `pending → running → done | failed` (`cancelled` bila dibatalkan
 diulang dengan backoff 30 dtk, 1 mnt, 2 mnt, ... (maks 1 jam), sampai `SUBMIT_MAX_ATTEMPTS`; 4xx lain dan redirect langsung `failed`.
 Job yang tertinggal `running` saat crash dikembalikan ke `pending` ketika server naik.
 
+### Batas laju: 1 submission per 5 menit
+
+Tujuan pengiriman membatasi **1 submission per 5 menit**. Worker menegakkannya secara **global** (berlaku untuk semua dossier, bukan per dossier):
+
+- Antrean diproses satu per satu; job yang tidak mendapat jendela tetap `pending`. Mengantrekan 10 dossier berarti ±50 menit sampai semuanya terkirim.
+- Setiap **percobaan** pengiriman memakai jendela, berhasil maupun gagal, dan dicatat **sebelum** dikirim (jadi crash di tengah kirim tetap dihitung).
+  Retry setelah gagal tidak menyalip batas: jarak antar-percobaan tetap ≥ 5 menit.
+- Jendela disimpan di `DATA_DIR/state.json`, jadi restart/redeploy tidak membuka jendela baru. (Tanpa volume awet, `state.json` ikut hilang saat restart: mount bucket sebelum memakai pengiriman sungguhan.)
+- Bila tujuan membalas `429` dengan `Retry-After` yang lebih lama dari 5 menit, semua pengiriman ditunda sampai waktu itu (maks 1 jam).
+- Job yang dossiernya sudah dihapus gagal tanpa memakai jendela.
+- `sink` `dry-run` mengikuti aturan yang sama, supaya antrean berperilaku seperti sebenarnya.
+- `POST .../submit` mengembalikan `estimated_submit_at` (perkiraan; retry dan kegagalan bisa menggesernya). `GET /v1/worker` menunjukkan
+  `next_submit_allowed_at`, `can_submit_now`, `blocked_until`, dan `pending_jobs`.
+
 **Tujuan pengiriman belum ada**, jadi sink bawaannya `dry-run`: tidak mengirim apa pun keluar, hanya menandai
 `submission.state = "dry_run"`. Sink `webhook` sudah disiapkan sebagai adaptor generik:
 `POST` multipart (`meta`, `claims`, `dossier`) ke `SUBMIT_URL` dengan `Authorization: Bearer <SUBMIT_TOKEN>` dan
@@ -192,6 +206,7 @@ Job yang tertinggal `running` saat crash dikembalikan ke `pending` ketika server
 | `SUBMIT_SINK` | `dry-run` | `dry-run` atau `webhook` |
 | `SUBMIT_URL`, `SUBMIT_TOKEN` | – | untuk sink `webhook` (URL harus `https`; token opsional) |
 | `SUBMIT_MAX_ATTEMPTS` | `5` | maksimum percobaan per job |
+| `SUBMIT_MIN_INTERVAL_SECONDS` | `300` | jarak minimum antar-submission (batas laju tujuan: 1 per 5 menit). Jangan dikecilkan kecuali pemilik tujuan mengubah batasnya |
 
 Salah konfigurasi sink tidak membuat server gagal start: ia memakai `dry-run` dan melaporkan alasannya di `GET /v1/worker` (`sink_error`).
 

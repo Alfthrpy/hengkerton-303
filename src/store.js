@@ -208,6 +208,25 @@ export class Store {
     });
   }
 
+  // ---- state global (pembatas laju, dst.) -------------------------------
+
+  async getState() {
+    try {
+      return JSON.parse(await readFile(path.join(this.dir, "state.json"), "utf8"));
+    } catch (err) {
+      if (err.code === "ENOENT") return {};
+      throw err;
+    }
+  }
+
+  saveState(patch) {
+    return this._lock(async () => {
+      const next = { ...(await this.getState()), ...patch };
+      await writeFileSafe(path.join(this.dir, "state.json"), JSON.stringify(next, null, 2));
+      return next;
+    });
+  }
+
   // ---- job --------------------------------------------------------------
 
   _jobFile(id) {
