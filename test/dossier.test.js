@@ -2,7 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dossierSchema } from "../src/schema.js";
@@ -43,8 +43,12 @@ test("skema: evidence_ref yang tak ada ditolak", () => {
   assert.match(r.error.issues[0].message, /tidak ada section/);
 });
 
-const app = buildServer();
-after(() => app.close());
+const dataDir = mkdtempSync(join(tmpdir(), "dossier-test-"));
+const app = buildServer({ dataDir, workerIntervalMs: 0 });
+after(async () => {
+  await app.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
 
 test("POST /v1/dossier.pdf menghasilkan PDF dan halaman bukti cocok dengan isi PDF", async () => {
   const res = await app.inject({ method: "POST", url: "/v1/dossier.pdf", payload: example() });

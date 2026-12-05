@@ -6,8 +6,12 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium fonts-lmodern fonts-liberation fonts-dejavu-core ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# /data = tempat mount Storage Bucket HF. Tanpa mount, isinya hilang saat Space restart (lihat GET /v1/storage).
+RUN mkdir -p /data && chown node:node /data
+
 ENV NODE_ENV=production \
     PORT=7860 \
+    DATA_DIR=/data \
     CHROMIUM_PATH=/usr/bin/chromium \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
