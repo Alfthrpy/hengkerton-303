@@ -65,6 +65,7 @@ File: `examples/minimal.json`
   ],
   "cluster_claim": ["contoh.example"],
   "tools_used": ["curl"],
+  "ai_used": ["model-contoh via api.example"],
   "contact": "ketua@example.com",
   "sections": [
     {
@@ -97,9 +98,9 @@ Payload lengkap (12 section, 11 klaim, setara PDF contoh): `examples/contoh-subm
 |---|---|---|---|
 | `submission_id` | string | ya | huruf besar/angka/`-`, mis. `SUB-000123` |
 | `team` | `{name, members}` | ya | |
-| `seed_domain` | string | ya | |
-| `category` | `{code, label}` | ya | `code` → `category_claim` di claims.json; `label` tampil di PDF |
-| `found_at`, `submitted_at` | ISO-8601 **dengan offset** | ya | `+07:00` tampil "WIB", `+08:00` "WITA", `+09:00` "WIT" |
+| `seed_domain` | string | ya | **satu domain huruf kecil**: tanpa `http://`, tanpa `www.`, tanpa path, tanpa port (mis. `contoh-slot123.xyz`) |
+| `category` | `{code, label}` | ya | `code` ∈ `judol`, `penipuan`, `ilegal_lain`, `tidak_yakin` → `category_claim` di claims.json; `label` tampil di PDF |
+| `found_at`, `submitted_at` | ISO-8601 **dengan offset** | ya | `+07:00` tampil "WIB", `+08:00` "WITA", `+09:00` "WIT". `found_at` tidak boleh setelah `submitted_at`, tidak lebih dari 24 jam sebelumnya, dan tidak di masa depan |
 | `cluster` | `{id, verified_domains}` | ya | |
 | `data_classification` | string | ya | |
 | `summary` | string | ya | |
@@ -108,10 +109,12 @@ Payload lengkap (12 section, 11 klaim, setara PDF contoh): `examples/contoh-subm
 | `sections[]` | lihat bawah | ya | bernomor otomatis mulai 2 (section 1 = claims.json, otomatis) |
 | `cluster_claim[]` | string[] | tidak | domain klaster di claims.json |
 | `cluster_claim_note` | string | tidak | bawaan: catatan otomatis bila `cluster_claim` < `verified_domains` |
-| `tools_used[]`, `ai_used[]` | string[] | tidak | |
+| `tools_used[]` | string[] | tidak | |
+| `ai_used[]` | string[] | **ya, min. 1** | model/layanan AI yang dipakai; tampil di bagian "Metode" |
+| `ai_role` | string | tidak | peran AI, ikut ke bagian "Metode" |
 | `contact` | string | ya | |
 | `closing_statement` | string | tidak | paragraf "Pernyataan penutup" |
-| `scoring` | `{cap_per_cluster?, handbook_ref?, catalog?}` | tidak | bawaan cap 20, "Handbook Bagian 6" |
+| `scoring` | `{cap_per_cluster?, handbook_ref?, catalog?, item_classes?, strict_catalog?}` | tidak | bawaan cap 20, "Handbook Bagian 6", `strict_catalog=false` |
 | `branding` | `{title?, subtitle?, footer?}` | tidak | teks kop dan footer. **Bila dikosongkan memakai bawaan Hackathon 303 / IMPHNEN**; isi sendiri untuk acara lain |
 
 ### `claims[]`
@@ -248,7 +251,7 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 | 400 | `invalid_id`, `invalid_rev`, `invalid_run_at`, `invalid_state`, `invalid_order`, `invalid_number` | parameter path/query salah format |
 | 404 | `not_found` | dossier/job/rute tidak ada |
 | 409 | `job_not_cancellable` | job bukan `pending` |
-| 413 | `payload_too_large` | body > 25 MB |
+| 413 | `payload_too_large` | body > 25 MB, atau PDF final > 25 MB walau gambar sudah dikompres otomatis |
 | 422 | `unknown_item_code` | `item_code` tak dikenal dan `points` tidak diisi |
 | 500 | `render_failed` | render gagal; coba lagi |
 
@@ -259,3 +262,26 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 - Section yang `page_break_before: true` mulai di halaman baru; lainnya mengalir. Screenshot dan baris tabel tidak
   dipotong di tengah, jadi bisa meninggalkan ruang kosong di akhir halaman.
 - Satu render memakan ±0,5–1 detik. Maks `MAX_CONCURRENCY` (3) render paralel; sisanya antre.
+
+
+## Aturan skor
+
+`POST /v1/validate` dan render memakai aturan yang sama (urutan penting). Detail per klaim: `points` (diklaim),
+`effective_points` (setelah aturan), `adjustment` (alasan bila berbeda).
+
+1. Item kelas **JURI** (`PAY_DOSSIER`, `ACT_AD`, `ACT_FULL`) bernilai 0 bila tidak ada item kelas **AUTO** yang valid (poin > 0) di payload.
+2. Item bernilai **5 poin** bernilai 0 bila tidak ada item valid bernilai 1-4 poin.
+3. Kelompok **ACT_*** (`ACT_TICKET`, `ACT_ADUAN`, `ACT_ACK`, `ACT_AD`, `ACT_NXDOMAIN`, `ACT_BLOCK`, `ACT_MULTIRAIL`, `ACT_FULL`) tidak dijumlahkan: hanya nilai tertinggi (seri = yang pertama).
+4. `total_points` = jumlah poin efektif; `capped_points` = `min(total_points, cap_per_cluster)` (satu submission = satu klaster).
+
+Catatan: poin bawaan hanya ada untuk kode di `GET /v1/item-codes` (`items`). Kode yang dikenal tetapi belum punya poin bawaan
+(`known_without_default_points`, mis. `PAY_DOSSIER`, `ACT_AD`) wajib diberi `points`. Pengelompokan AUTO/SEMI untuk kode selain JURI adalah
+asumsi dari contoh dossier; cocokkan dengan Handbook atau timpa lewat `scoring.item_classes`.
+
+**Peringatan katalog:** `item_code` di luar daftar menghasilkan `warnings[]` (di `/v1/validate` dan `/v1/dossier`) karena sistem audit penerima
+kemungkinan tidak menilainya. Setel `scoring.strict_catalog: true` untuk menolaknya dengan `422`.
+
+## Ukuran PDF
+
+Bila PDF final melewati 20 MB, gambar screenshot dikompres otomatis (resize bertahap + JPEG) dan dirender ulang;
+`images_compressed` di respons `/v1/dossier` menunjukkan jumlah tahap. Bila tetap > 25 MB: `413 payload_too_large`.
