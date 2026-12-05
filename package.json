@@ -1,0 +1,22 @@
+{
+  "name": "dossier-pdf-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Service yang menerima data mentah submission (JSON) dan merender Dossier Temuan dalam bentuk PDF.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "example": "node scripts/render-example.js"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.63.0",
+    "zod": "^4.6.7"
+  }
+}

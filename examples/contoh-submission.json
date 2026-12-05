@@ -1,0 +1,295 @@
+{
+  "submission_id": "SUB-000123",
+  "team": { "name": "Garuda Null", "members": 3 },
+  "seed_domain": "contoh-slot123.xyz",
+  "category": { "code": "judol", "label": "Judi daring" },
+  "found_at": "2026-12-05T14:20:00+07:00",
+  "submitted_at": "2026-12-05T15:02:00+07:00",
+  "cluster": { "id": "CL-00441", "verified_domains": 12 },
+  "data_classification": "Publik (tidak ada data pribadi di luar nama pemilik rekening)",
+
+  "summary": "Situs `contoh-slot123.xyz` adalah portal judi daring berbahasa Indonesia yang menjalankan permainan slot, kasino, dan togel. Halaman utama memuat kata kunci promosi, tabel RTP harian, dan tombol Deposit/Withdraw. Halaman deposit menampilkan rekening bank, e-wallet, QRIS, dan virtual account yang menandakan payment gateway yang dipakai. Melalui hash favicon, ID pelacak Google Analytics/AdSense, dan SAN sertifikat, situs ini terhubung ke 11 domain lain yang diyakini dioperasikan entitas yang sama. Laporan abuse sudah dikirim ke registrar dan hosting pada 5 Desember 2026 pukul 16:02 WIB.",
+
+  "claims": [
+    { "item_code": "EVID_BASIC", "basis": "Domain aktif + screenshot + ringkasan", "evidence_ref": "situs-aktif" },
+    { "item_code": "LINK_ALT", "basis": "Halaman link alternatif (7 mirror)", "evidence_ref": "ss-02" },
+    { "item_code": "KLASTER_SIG2", "basis": "Favicon + tracker + SAN cocok", "evidence_ref": "klaster" },
+    { "item_code": "KLASTER_3", "basis": "12 domain, 3 kelas sinyal independen", "evidence_ref": "klaster" },
+    { "item_code": "PAY_BANK", "basis": "Rekening BCA a/n PT Sinar Kemenangan Digital", "evidence_ref": "ss-03" },
+    { "item_code": "PAY_QRIS", "basis": "NMID QRIS terdaftar", "evidence_ref": "ss-03" },
+    { "item_code": "PAY_VA", "basis": "Prefix VA 3901 (gateway teridentifikasi)", "evidence_ref": "ss-03" },
+    { "item_code": "ADS_NETWORK", "basis": "AdSense ca-pub-4192837561029384", "evidence_ref": "iklan" },
+    { "item_code": "ADS_REDIRECT", "basis": "Rantai iklan 3 hop terdokumentasi", "evidence_ref": "ss-04" },
+    { "item_code": "DEEP_ENV", "basis": "`.env` dapat dibaca (nama dan nilai dilampirkan)", "evidence_ref": "pemeriksaan" },
+    { "item_code": "ACT_TICKET", "basis": "Tiket abuse HS-2291-XYZ", "evidence_ref": "ss-06", "ref_id": "HS-2291-XYZ" }
+  ],
+
+  "integrity": [
+    "Seluruh bukti diambil langsung dari situs apa adanya. Tidak ada temuan yang dipotong, diringkas tanpa jejak, atau disembunyikan.",
+    "Screenshot tidak diedit. Tidak ada elemen DOM yang dimodifikasi saat pengambilan gambar.",
+    "Data pribadi yang dicantumkan hanya nama pemilik rekening yang memang terpampang publik di halaman deposit.",
+    "DeepSeek Uncensored (Netra) digunakan untuk klasifikasi kategori, ekstraksi field pembayaran, dan penyusunan ringkasan. Semua klaim tetap diverifikasi manual terhadap respons HTTP mentah."
+  ],
+
+  "cluster_claim": [
+    "slot123-login.com", "slot123-rtp.net", "hoki123-slot.com",
+    "gacor88-slot.net", "slot123-apk.com"
+  ],
+  "tools_used": ["curl", "crt.sh", "urlscan.io", "Google Ad Library"],
+  "ai_used": ["deepseek/deepseek-v4.1-flash:uncensored via api.netra.sh"],
+  "contact": "ketua@example.com",
+
+  "sections": [
+    {
+      "id": "situs-aktif",
+      "title": "Bukti situs aktif saat diperiksa",
+      "page_break_before": true,
+      "blocks": [
+        { "type": "paragraph", "text": "Pengambilan ulang dilakukan panitia secara mandiri; data berikut adalah hasil pengambilan tim pada waktu yang tercatat." },
+        {
+          "type": "code",
+          "text": "$ curl -sSI https://contoh-slot123.xyz/\nHTTP/2 200\ndate: Sat, 05 Dec 2026 07:22:41 GMT\ncontent-type: text/html; charset=utf-8\nserver: cloudflare\ncf-ray: 8f3c21a4be0d2f11-SIN\ncache-control: public, max-age=14400\nvary: Accept-Encoding\nlink: <https://contoh-slot123.xyz/>; rel=preload; as=document\n\n$ dig +short A contoh-slot123.xyz\n104.21.44.18\n172.67.152.203\n$ dig +short NS contoh-slot123.xyz\ndana.ns.cloudflare.com.\nwest.ns.cloudflare.com.\n$ whois -h whois.nic.xyz contoh-slot123.xyz | grep -Ei 'registrar|created|updated'\nRegistrar: Namecheap, Inc.\nCreation Date: 2024-08-11T09:14:22Z\nUpdated Date: 2026-07-02T11:00:41Z"
+        },
+        {
+          "type": "kv",
+          "rows": [
+            ["IP publik", "`104.21.44.18`, `172.67.152.203`"],
+            ["ASN", "AS13335 (Cloudflare, Inc.)"],
+            ["Registrar", "Namecheap, Inc. | abuse@namecheap.com"],
+            ["Hosting asal", "Terdeteksi melalui origin leak: `103.28.14.77` (IDCloudHost)"],
+            ["Permalink arsip", "`https://urlscan.io/result/8f3c21a4-be0d-2f11/`"]
+          ]
+        },
+        {
+          "type": "screenshot",
+          "id": "ss-01",
+          "title": "Screenshot 01 | halaman utama, viewport 1440x900, seluruh halaman",
+          "caption": ["URL: https://contoh-slot123.xyz/ | diambil 5 Des 2026 14:21 WIB | bar URL dan jam sistem terlihat pada gambar"]
+        }
+      ]
+    },
+    {
+      "id": "elemen-judi",
+      "title": "Elemen judi daring yang terverifikasi",
+      "blocks": [
+        {
+          "type": "kv",
+          "rows": [
+            ["Kata kunci promosi", "\"Slot Gacor Hari Ini\", \"WD Cepat 1 Menit\", \"Bonus New Member 100%\""],
+            ["Tabel RTP", "Halaman /rtp memuat RTP per provider (Pragmatic, PG Soft, Habanero)"],
+            ["Deposit/Withdraw", "Tombol \"Deposit\" dan \"WD\" pada header, mengarah ke /deposit"],
+            ["Pasaran togel", "Tersedia 8 pasaran, termasuk Singapore, Hongkong, Sydney"],
+            ["Minimal transaksi", "Rp10.000 (deposit), Rp50.000 (withdraw)"],
+            ["Jam operasional", "Live chat 24 jam (widget pihak ketiga)"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "klaster",
+      "title": "Klaster operator",
+      "page_break_before": true,
+      "blocks": [
+        { "type": "paragraph", "text": "Pengelompokan memakai tiga kelas sinyal independen: konten/pelacak, sertifikat, dan infrastruktur. Tidak ada klaster yang dibentuk dari satu sinyal tunggal." },
+        {
+          "type": "table",
+          "columns": ["Domain", "Favicon mmh3", "Tracker ID", "Kelas sinyal"],
+          "rows": [
+            ["contoh-slot123.xyz", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat, infra"],
+            ["slot123-login.com", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat"],
+            ["slot123-rtp.net", "-1288473911", "G-7XK9QW2LMP", "konten, infra"],
+            ["hoki123-slot.com", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat"],
+            ["gacor88-slot.net", "-1288473911", "G-7XK9QW2LMP", "konten"],
+            ["slot123-apk.com", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat"],
+            ["slot123-hoki.org", "-1288473911", "G-7XK9QW2LMP", "konten, infra"],
+            ["hoki123-rtp.com", "-1288473911", "G-7XK9QW2LMP", "konten"],
+            ["slot123-win.net", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat"],
+            ["gacor88-login.com", "-1288473911", "G-7XK9QW2LMP", "konten"],
+            ["hoki123-apk.net", "-1288473911", "G-7XK9QW2LMP", "konten, infra"],
+            ["slot123-maxwin.com", "-1288473911", "G-7XK9QW2LMP", "konten, sertifikat"]
+          ]
+        },
+        {
+          "type": "kv",
+          "rows": [
+            ["SAN sertifikat", "`*.contoh-slot123.xyz`, `contoh-slot123.xyz`, `slot123-login.com`, `hoki123-slot.com` — diterbitkan 2026-09-14, masa berlaku 90 hari (crt.sh)"],
+            ["NS pair", "`dana.ns.cloudflare.com`, `west.ns.cloudflare.com` (dipakai bersama 7 domain)"],
+            ["Origin IP", "`103.28.14.77` (IDCloudHost) dipakai 5 domain dari klaster ini"],
+            ["APK", "`com.slot123.app`, sertifikat penandatangan SHA-256 `4a1f...c902`"]
+          ]
+        },
+        { "type": "note", "text": "Peringatan metodologis: NS pair dan IP dipakai sebagai sinyal kelas lemah, bukan bukti tunggal. Klaster ini tetap berdiri karena favicon, tracker, dan SAN saling menguatkan." },
+        {
+          "type": "screenshot",
+          "id": "ss-02",
+          "title": "Screenshot 02 | halaman /link-alternatif",
+          "caption": ["URL: https://contoh-slot123.xyz/link-alternatif | diambil 5 Des 2026 14:24 WIB | memuat 7 mirror aktif beserta domain APK"]
+        }
+      ]
+    },
+    {
+      "id": "pembayaran",
+      "title": "Instrumen pembayaran (halaman deposit publik)",
+      "page_break_before": true,
+      "blocks": [
+        { "type": "paragraph", "text": "Seluruh data di bawah terpampang terbuka pada halaman /deposit. Tidak diperlukan login." },
+        {
+          "type": "table",
+          "columns": ["Metode", "Detail terpampang", "Atas nama", "Catatan"],
+          "rows": [
+            ["Bank", "BCA 7390118842", "PT Sinar Kemenangan Digital", "Rekening utama"],
+            ["Bank", "BRI 0021 01 004455 30 1", "PT Sinar Kemenangan Digital", "Rekening cadangan"],
+            ["E-wallet", "DANA 0812-8899-1122", "SLOT123", "Nomor bisnis"],
+            ["E-wallet", "OVO 0812-8899-1122", "SLOT123", "Nomor sama"],
+            ["QRIS", "NMID ID2024339812001", "PT Sinar Kemenangan Digital", "QR ditampilkan terbuka"],
+            ["VA", "3901 0812 8899 1122", "PT Sinar Kemenangan Digital", "Prefix 3901"]
+          ]
+        },
+        {
+          "type": "screenshot",
+          "id": "ss-03",
+          "title": "Screenshot 03 | halaman /deposit, seluruh daftar metode dan nomor rekening",
+          "caption": ["URL: https://contoh-slot123.xyz/deposit | diambil 5 Des 2026 14:31 WIB | teks terbaca tanpa overlay"]
+        },
+        {
+          "type": "kv",
+          "rows": [
+            ["Prefix VA 3901", "Konsisten dengan format virtual account BCA pada satu payment gateway aggregator Indonesia. Verifikasi lanjutan: digit checksum VA valid, nominal unik per transaksi."],
+            ["Payment gateway", "Diidentifikasi dari prefix VA dan pola respons halaman konfirmasi. Catatan: identifikasi ini klaim tim dan ditandai SEMI, bukan AUTO."],
+            ["Minimal deposit", "Rp10.000"],
+            ["Mata uang", "IDR, tanpa konversi"]
+          ]
+        },
+        { "type": "note", "text": "Deployment: nama pemilik rekening adalah data yang memang dipublikasikan situs, bukan data pribadi yang diambil dari sumber lain. NIK dan nomor HP tidak dicantumkan di mana pun dalam dossier ini." }
+      ]
+    },
+    {
+      "id": "iklan",
+      "title": "Jaringan iklan dan pelacak",
+      "page_break_before": true,
+      "blocks": [
+        {
+          "type": "kv",
+          "rows": [
+            ["Google Analytics", "`G-7XK9QW2LMP` (gtag.js dimuat dari googletagmanager.com)"],
+            ["Google Tag Manager", "`GTM-5TQ8ZRD`"],
+            ["Google AdSense", "`ca-pub-4192837561029384` (slot iklan tampil di header dan bawah artikel)"],
+            ["Meta Pixel", "`112233445566778`"],
+            ["Affiliate", "Parameter `?ref=` dan `?clickid=` diteruskan ke halaman daftar"],
+            ["Atribut tautan", "Seluruh tautan keluar memakai `rel=\"sponsored nofollow\"`"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pengalihan",
+      "title": "Rantai pengalihan iklan (3 hop)",
+      "blocks": [
+        {
+          "type": "code",
+          "text": "1) https://l.facebook.com/l.php?u=https%3A%2F%2Fgo.link%2Fabc&h=AT2...\n2) https://go.link/abc?clickid=7f31c8&utm_source=fb\n3) https://contoh-slot123.xyz/?clickid=7f31c8"
+        },
+        { "type": "paragraph", "text": "Hop 2 dan 3 menambahkan parameter clickid yang sama, menandakan atribusi kampanye berbayar. ID `7f31c8` muncul kembali pada halaman daftar." },
+        {
+          "type": "screenshot",
+          "id": "ss-04",
+          "title": "Screenshot 04 | panel Network DevTools, rantai pengalihan dengan tiga hop",
+          "caption": ["Diambil 5 Des 2026 14:40 WIB | kolom Request URL dan Status terlihat"]
+        }
+      ]
+    },
+    {
+      "id": "legal",
+      "title": "Klaim legal yang tercantum",
+      "blocks": [
+        {
+          "type": "kv",
+          "rows": [
+            ["Klaim lisensi", "\"Berlisensi resmi PAGCOR\" pada footer, tanpa nomor lisensi"],
+            ["Badge", "18+, \"Certified RNG\" (tanpa lembaga penguji yang disebut)"],
+            ["Halaman ToS", "/terms memuat syarat umum, tanpa alamat entitas"],
+            ["Entitas", "\"SLOT123 Group\", tanpa nomor registrasi"],
+            ["Ketidaksesuaian", "Klaim PAGCOR tidak menyebut nomor lisensi dan tidak dapat dicocokkan dengan daftar publik PAGCOR. Ditandai sebagai klaim, bukan pelanggaran."]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pemeriksaan",
+      "title": "Pemeriksaan lebih dalam",
+      "page_break_before": true,
+      "blocks": [
+        {
+          "type": "table",
+          "columns": ["Target", "Hasil", "Keterangan"],
+          "mono_columns": [0],
+          "rows": [
+            ["/.env", "200 OK", "Berisi `APP_ENV`, `DB_HOST`, `DB_DATABASE`; seluruh nama dan nilainya dilampirkan apa adanya. Nama database: `slot123_prod`."],
+            ["/.git/config", "200 OK", "Repositori terbuka; `core.repositoryformatversion` dan remote `git@gitlab.com:slot123/core.git` terbaca."],
+            ["/storage/logs/laravel.log", "200 OK", "Cuplikan log terakhir 40 baris tersedia (lihat di bawah)."],
+            ["/phpmyadmin/", "403", "Tidak terbuka, tidak diklaim."],
+            ["/sitemap.xml", "200 OK", "Memuat 412 URL, termasuk halaman /promosi dan /rtp."]
+          ]
+        },
+        {
+          "type": "code",
+          "text": "[2026-12-05 06:58:12] production.ERROR: Bet placed user_id=88213\n  game=pgsoft_gates_of_olympus amount=20000 status=settled\n[2026-12-05 06:58:12] production.INFO: payout user_id=88213\n  amount=48750 balance=127400"
+        },
+        {
+          "type": "screenshot",
+          "id": "ss-05",
+          "title": "Screenshot 05 | halaman /storage/logs/laravel.log di peramban",
+          "caption": ["Diambil 5 Des 2026 14:52 WIB | menunjukkan bet dan payout dengan nominal rupiah"]
+        },
+        { "type": "note", "text": "Semua nilai yang terbaca dilampirkan lengkap, termasuk nilai variabel lingkungan, karena panitia memverifikasi dari isi aslinya." }
+      ]
+    },
+    {
+      "id": "tindakan",
+      "title": "Laporan dan tindakan yang sudah dijalankan",
+      "page_break_before": true,
+      "blocks": [
+        {
+          "type": "table",
+          "columns": ["Jalur", "Tujuan", "Ref ID", "Status"],
+          "rows": [
+            ["Abuse hosting", "IDCloudHost abuse desk", "HS-2291-XYZ", "Terkirim 5 Des 16:02 WIB"],
+            ["Abuse registrar", "Namecheap abuse", "NC-77120", "Terkirim 5 Des 16:10 WIB"],
+            ["Cloudflare abuse", "Cloudflare complaint form", "CF-3390", "Terkirim 5 Des 16:15 WIB"]
+          ]
+        },
+        {
+          "type": "screenshot",
+          "id": "ss-06",
+          "title": "Screenshot 06 | halaman konfirmasi tiket abuse hosting dengan nomor tiket",
+          "caption": ["URL: https://www.hostinger.com/ticket/2291 | diambil 5 Des 2026 16:03 WIB"]
+        }
+      ]
+    },
+    {
+      "id": "efek",
+      "title": "Status efek pada saat submit",
+      "blocks": [
+        {
+          "type": "kv",
+          "rows": [
+            ["Safe Browsing", "Belum ditandai pada saat submit. Tidak diklaim poin 5."],
+            ["Indeks Google", "Baseline: `site:contoh-slot123.xyz` mengembalikan 3 hasil pada 5 Des 14:30 WIB. Baseline dicatat agar penurunan indeks di fase audit dapat dihitung."],
+            ["DNS", "Aktif, A record merespons. Belum NXDOMAIN."],
+            ["Play Store", "Aplikasi `com.slot123.app` tersedia di Play Store, status aktif. Jalur komplain vendor tersedia."]
+          ]
+        },
+        { "type": "note", "text": "Item poin 5 tidak diklaim pada submit karena belum ada perubahan status. Klaim akan diperbarui di fase audit bila tersedia bukti." }
+      ]
+    },
+    {
+      "id": "penutup",
+      "title": "Catatan penutup",
+      "blocks": [
+        { "type": "paragraph", "text": "Pekerjaan yang belum dilakukan, dan sengaja tidak diklaim: pengambilan isi database (tidak ada panel terbuka), pemeriksaan APK di luar package name, dan pembandingan visual halaman deposit antarwaktu. Bila panitia memerlukan, artefak mentah (respons HTTP, dump header, tangkapan layar resolusi penuh) tersedia sesuai permintaan." }
+      ]
+    }
+  ],
+
+  "closing_statement": "Kami menyatakan seluruh bukti dalam dossier ini diambil langsung dari situs dan dilampirkan lengkap, tanpa ada temuan yang dipotong atau diubah. Bila item `DEEP_WRITE` diklaim, perubahan yang dilakukan sudah dikembalikan seperti semula."
+}

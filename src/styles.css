@@ -1,0 +1,109 @@
+@page { size: A4; }
+
+* { box-sizing: border-box; }
+
+html {
+  font-family: "Latin Modern Roman", "Libertinus Serif", "Liberation Serif", "Times New Roman", serif;
+  font-size: 10.2pt;
+  line-height: 1.33;
+  color: #111;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+body { margin: 0; }
+
+code, pre, .mono {
+  font-family: "Latin Modern Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
+}
+code { font-size: 0.9em; }
+
+p { margin: 0 0 0.7em; text-align: justify; hyphens: auto; }
+ul { margin: 0 0 0.8em; padding-left: 1.4em; }
+li { break-inside: avoid; margin-bottom: 0.15em; text-align: justify; }
+
+/* ---- sampul ---- */
+.cover { text-align: center; margin: 0 0 1.1em; }
+.cover p { text-align: center; margin: 0; }
+.cover .event { font-weight: bold; font-size: 9.5pt; letter-spacing: 0.04em; }
+.cover .sub { font-size: 9.5pt; margin-bottom: 0.7em; }
+.cover h1 { font-size: 17pt; margin: 0.3em 0 0.1em; font-weight: bold; }
+.cover .seed { font-size: 12pt; }
+
+/* ---- judul ---- */
+h2 {
+  font-size: 11.5pt;
+  margin: 1.2em 0 0.6em;
+  padding-bottom: 0.15em;
+  border-bottom: 1px solid #111;
+  break-after: avoid;
+}
+h4 { font-size: 10pt; font-weight: normal; margin: 0; break-after: avoid; }
+
+.sec { margin: 0; }
+.sec.break { break-before: page; }
+.sec.break > h2:first-child { margin-top: 0; }
+
+/* ---- tabel ---- */
+table { width: 100%; border-collapse: collapse; margin: 0 0 0.9em; font-size: 9.5pt; }
+tr { break-inside: avoid; }
+th, td { text-align: left; vertical-align: top; padding: 0.12em 0.5em 0.12em 0; }
+th.r, td.r { text-align: right; }
+td.mono, th.mono { font-size: 9pt; }
+
+table.meta {
+  background: #eee;
+  border-top: 1px solid #111;
+  border-bottom: 1px solid #111;
+  padding: 0;
+  display: table;
+  width: 100%;
+}
+table.meta th { width: 26%; font-weight: bold; padding-left: 0.9em; }
+table.meta td { padding-right: 0.9em; }
+table.meta tr:first-child th, table.meta tr:first-child td { padding-top: 0.35em; }
+table.meta tr:last-child th, table.meta tr:last-child td { padding-bottom: 0.35em; }
+
+table.claims { border-top: 1.4px solid #111; border-bottom: 1.4px solid #111; }
+table.claims thead th { border-bottom: 0.8px solid #111; padding: 0.3em 0.5em 0.3em 0; }
+table.claims tbody tr:first-child td { padding-top: 0.35em; }
+table.claims tbody td:first-child { width: 22%; font-family: "Latin Modern Mono", "Liberation Mono", monospace; font-size: 9pt; }
+table.claims td:nth-child(3), table.claims th:nth-child(3) { width: 8%; padding-right: 1.6em; }
+table.claims td:nth-child(4), table.claims th:nth-child(4) { width: 12%; }
+table.claims tfoot td { font-weight: bold; }
+table.claims tfoot tr.first td { border-top: 0.8px solid #111; padding-top: 0.3em; }
+
+table.data { border-top: 1.4px solid #111; border-bottom: 1.4px solid #111; }
+table.data thead th { border-bottom: 0.8px solid #111; padding: 0.3em 0.8em 0.3em 0.4em; }
+table.data td { padding: 0.12em 0.8em 0.12em 0.4em; }
+table.data tbody tr:first-child td { padding-top: 0.35em; }
+
+table.kvt { border-top: 0.8px solid #111; border-bottom: 0.8px solid #111; }
+table.kvt th { width: 20%; font-weight: normal; padding-left: 0.4em; padding-right: 1em; }
+table.kvt tbody tr:first-child th, table.kvt tbody tr:first-child td { padding-top: 0.3em; }
+table.kvt tbody tr:last-child th, table.kvt tbody tr:last-child td { padding-bottom: 0.3em; }
+
+/* ---- teks khusus ---- */
+.note { font-style: italic; font-size: 8.8pt; }
+
+pre.code {
+  font-size: 7.8pt;
+  line-height: 1.3;
+  margin: 0 0 0.8em;
+  padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre.code.keep { break-inside: avoid; }
+
+/* ---- screenshot ---- */
+figure.shot { margin: 1.2em 0 1em; padding: 0; break-inside: avoid; text-align: center; }
+figure.shot figcaption { font-size: 8.8pt; font-style: italic; }
+figure.shot figcaption span { display: block; }
+figure.shot img { display: block; max-width: 100%; max-height: 150mm; margin: 0 auto 0.5em; object-fit: contain; border: 0.6px solid #888; }
+figure.shot.placeholder { background: #eee; border: 1px solid #777; padding: 3.4em 1em 2.2em; }
+figure.shot.placeholder .ph { text-align: center; font-weight: bold; font-size: 10.5pt; margin: 0 0 0.5em; }
+
+.closing { margin-top: 1.4em; }
+.signoff { margin-top: 1em; font-weight: bold; }
+
+td.nw { white-space: nowrap; }
