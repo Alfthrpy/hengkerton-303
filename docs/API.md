@@ -18,6 +18,12 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 | Method | Path | Respons |
 |---|---|---|
 | GET | `/v1/item-codes` | daftar `item_code` valid + poin |
+| GET | `/v1/clusters/signal-classes` | kelas sinyal, syarat `KLASTER_*`, aturan kuota (mulai dari sini untuk klaster) |
+| POST | `/v1/domains/normalize` | normalisasi domain/URL mentah ke host bersih + eTLD+1, subdomain digabung |
+| POST | `/v1/clusters/validate` | validasi klaster (domain + sinyal), rekomendasi `item_code` KLASTER_* (stateless) |
+| POST | `/v1/clusters/track` | cap 20 poin + pengali klaster/submission; **preview** kecuali `commit: true` |
+| GET | `/v1/clusters/state` | ringkasan state kuota dan pengali berikutnya |
+| GET | `/v1/clusters/{cluster_id}/export?seed_domain=` | payload siap gabung: `cluster_claim` (eTLD+1) + `item_codes` |
 | GET | `/v1/example` | payload contoh siap kirim (`?kind=full` bawaan, 12 bagian; atau `minimal`) |
 | POST | `/v1/validate` | **dry-run**: validasi payload + hitung poin, tanpa render (cepat) |
 | POST | `/v1/dossier.pdf` | `application/pdf`. Header `X-Pages` = jumlah halaman |
@@ -310,6 +316,8 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 | 400 | `invalid_id`, `invalid_rev`, `invalid_run_at`, `invalid_state`, `invalid_order`, `invalid_number` | parameter path/query salah format |
 | 404 | `not_found` | dossier/job/rute tidak ada |
 | 409 | `job_not_cancellable` | job bukan `pending` |
+| 404 | `cluster_not_found` | klaster belum di-commit (export/skor) |
+| 503 | `cluster_unavailable` | modul Python klaster tidak tersedia di server |
 | 413 | `payload_too_large` | body > 25 MB, atau PDF final > 25 MB walau gambar sudah dikompres otomatis |
 | 422 | `unknown_item_code` | `item_code` tak dikenal dan `points` tidak diisi |
 | 500 | `render_failed` | render gagal; coba lagi |
@@ -344,3 +352,75 @@ kemungkinan tidak menilainya. Setel `scoring.strict_catalog: true` untuk menolak
 
 Bila PDF final melewati 20 MB, gambar screenshot dikompres otomatis (resize bertahap + JPEG) dan dirender ulang;
 `images_compressed` di respons `/v1/dossier` menunjukkan jumlah tahap. Bila tetap > 25 MB: `413 payload_too_large`.
+
+
+## Domain, klaster, dan kuota skor
+
+Modul Python `cluster_validator` (`python/`) menangani normalisasi domain, validasi klaster berbasis sinyal, dan pelacak kuota.
+Endpoint-nya memanggil CLI modul (`python -m cluster_validator`) dengan JSON lewat stdin. Modul bisa dipakai langsung juga:
+
+```bash
+echo '{"domains":["HTTPS://M.Slot123.XYZ:8443/a"]}' | PYTHONPATH=python python -m cluster_validator normalize
+python -m pytest python/tests      # 51 tes
+```
+
+### Alur untuk agent
+
+1. `GET /v1/clusters/signal-classes`: kelas sinyal, syarat `KLASTER_*`, dan aturan kuota.
+2. `POST /v1/domains/normalize` `{ "domains": [...] }`: `unique_etld_plus_one` siap dipakai sebagai `cluster_claim`.
+3. `POST /v1/clusters/validate` `{ "domains": [...], "signals": [...] }`: `valid`, `errors`, `recommended_item_codes`.
+4. `POST /v1/clusters/track` (preview) lalu `commit: true`: skor efektif dengan cap dan pengali.
+5. `GET /v1/clusters/{cluster_id}/export?seed_domain=...`: salin `cluster_claim` dan `item_codes` ke payload dossier.
+
+### Normalisasi
+
+`m.slot123.xyz` dan `rtp.slot123.xyz` menghasilkan `etld_plus_one: "slot123.xyz"`. Input boleh berisi skema, `www.`, port, path, query, user:pass, huruf kapital, atau titik di akhir.
+Hasil: `normalized_host` (huruf kecil, tanpa `www.`/port/path; IDN dikonversi ke punycode), `etld_plus_one`, `is_subdomain`.
+eTLD+1 dihitung dengan `tldextract` memakai snapshot Public Suffix List yang ikut terpasang (tanpa jaringan), **termasuk suffix privat**
+(`a.blogspot.com` dan `b.blogspot.com` = dua domain). TLD yang tidak ada di PSL (mis. `.example`, `.test`) memakai aturan implisit PSL: dua label terakhir.
+IP, `localhost`, dan host tanpa domain terdaftar ditolak (`rejected`, kode `ip_address`, `no_registered_domain`, `invalid_domain`).
+
+### Validasi klaster
+
+| Kelas | Sinyal |
+|---|---|
+| Independen (kuat) | `favicon_hash`, `tracker_id` (`G-`, `GTM-`, `ca-pub-`, Pixel), `tls_san`, `apk_cert`, `naming_pattern` |
+| Lemah | `ns_pair`, `shared_ip`, `asn` |
+
+- **Aturan keras:** bila seluruh sinyal pendukung hanya sinyal lemah, klaster **INVALID** (`errors[].code = weak_signals_only`). Respons tetap `200`; periksa `valid`.
+- Sinyal ganda (kelas dan nilai sama) dihitung sekali. `signal_class` yang tak dikenal ditolak `400` oleh API.
+- Domain dihitung per eTLD+1 (3 subdomain dari satu domain = 1 domain).
+
+| `item_code` | Poin | Syarat |
+|---|---|---|
+| `KLASTER_SIG1` | 1 | minimal 1 sinyal independen |
+| `KLASTER_SIG2` | 2 | minimal 2 sinyal dari minimal 2 kelas independen |
+| `KLASTER_3` | 3 | minimal 3 domain unik (eTLD+1) dan minimal 2 kelas independen |
+| `KLASTER_10` | 3 | minimal 10 domain unik (eTLD+1) dan minimal 2 kelas independen |
+
+`recommended_item_codes` berisi **semua** kode yang syaratnya terpenuhi; `highest_item_code` = poin tertinggi. Apakah tingkatan itu kumulatif
+di penilaian panitia mengikuti Handbook; contoh dossier mengklaim `KLASTER_SIG2` dan `KLASTER_3` bersamaan.
+Validator mempercayai pemanggil bahwa nilai sinyal memang dibagikan oleh domain-domain klaster.
+
+### Cap dan pengali (`ScoreCapTracker`)
+
+- **Cap klaster:** total poin klaim satu klaster maksimal 20; kelebihan dipotong dengan peringatan `cap_exceeded`.
+- **Pengali klaster:** klaster ke-1 sampai ke-4 = `1.0x`; ke-5 dan seterusnya = `0.5x` (urutan = pendaftaran pertama).
+- **Pengali submission:** submission ke-1 sampai ke-60 (unik per `seed_domain` ter-normalisasi) = `1.0x`; ke-61 dan seterusnya = `0.5x`.
+- `effective_points = capped_points x cluster_multiplier x submission_multiplier`. Spesifikasi tidak menyebut interaksi kedua pengali, jadi keduanya dikalikan dan ditampilkan terpisah.
+- Poin klaim di `track` memakai katalog resmi dan aturan skor dossier (JURI, 5 poin, `ACT_*`) lebih dulu; cap dan pengali diterapkan di atasnya.
+- **`commit`:** tanpa `commit: true`, `track` hanyalah **preview** (state tidak berubah). `commit: true` mendaftarkan klaster dan submission secara **permanen** dan memakai kuota. Tidak ada endpoint pembatalan; hapus/ubah `cluster-state.json` di `DATA_DIR` oleh pemilik layanan.
+- State disimpan di `DATA_DIR/cluster-state.json` (ikut awet bila Storage Bucket di-mount). State yang rusak menghasilkan error `cluster_state_corrupt` dan **tidak** di-reset otomatis.
+
+### CLI
+
+```
+python -m cluster_validator normalize|dedupe|validate|track|export|state|catalog [--input FILE|-] [--state state.json] [--commit]
+```
+
+JSON masuk lewat stdin (atau `--input`), JSON keluar lewat stdout. Kode keluar `0` = berhasil (termasuk klaster INVALID); `2` = input/penggunaan salah (`{"error": {"code", "message"}}`).
+
+### Menjalankan di server
+
+Image Docker memasang Python 3 (venv di `/opt/venv`) dan `tldextract`; `CLUSTER_PYTHON` menunjuk interpreternya (bawaan `python3`).
+Bila Python tidak tersedia, endpoint klaster membalas `503 cluster_unavailable` dan endpoint lain tidak terpengaruh.

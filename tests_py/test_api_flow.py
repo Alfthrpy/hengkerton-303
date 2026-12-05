@@ -283,3 +283,50 @@ def test_katalog_resmi_40_kode(api: Client):
     status, v = api.json("POST", "/v1/validate", payload)
     assert status == 200 and v["warnings"] == []
     assert [c["effective_points"] for c in v["claims"]] == [1, 4, 5] and v["total_points"] == 10
+
+
+# ---- domain, klaster, kuota (aman untuk server live: hanya endpoint stateless dan preview) ----------
+
+
+def _sig(cls, value):
+    return {"signal_class": cls, "value": value}
+
+
+def test_normalisasi_domain_dan_validasi_klaster(api: Client):
+    status, n = api.json("POST", "/v1/domains/normalize", {"domains": ["HTTPS://WWW.Slot123.XYZ:8443/a?x=1", "m.slot123.xyz", "rtp.slot123.xyz", "localhost"]})
+    assert status == 200
+    assert n["unique_etld_plus_one"] == ["slot123.xyz"]
+    assert n["results"][0] == {"input": "HTTPS://WWW.Slot123.XYZ:8443/a?x=1", "normalized_host": "slot123.xyz", "etld_plus_one": "slot123.xyz", "is_subdomain": False}
+    assert n["rejected"][0]["code"] == "no_registered_domain"
+
+    status, weak = api.json("POST", "/v1/clusters/validate", {"domains": ["a.com", "b.com", "c.com"], "signals": [_sig("ns_pair", "x"), _sig("shared_ip", "1.1.1.1")]})
+    assert status == 200 and weak["valid"] is False and weak["errors"][0]["code"] == "weak_signals_only"
+
+    strong = [_sig("favicon_hash", "abc"), _sig("tracker_id", "G-ABCDEF12")]
+    status, ok = api.json("POST", "/v1/clusters/validate", {"domains": ["a.com", "m.a.com", "b.com", "c.com"], "signals": strong})
+    assert ok["recommended_item_codes"] == ["KLASTER_SIG1", "KLASTER_SIG2", "KLASTER_3"]
+
+    status, bad = api.json("POST", "/v1/clusters/validate", {"domains": ["a.com"], "signals": [_sig("warna", "merah")]})
+    assert status == 400 and bad["issues"][0]["path"] == "signals.0.signal_class"
+
+
+def test_track_preview_tidak_mengubah_state_dan_openapi_memuat_endpoint(api: Client):
+    _, before = api.json("GET", "/v1/clusters/state")
+    body = {
+        "seed_domain": "preview-saja.example",
+        "cluster_id": "CL-PREVIEW-PYTEST",
+        "domains": ["a.com", "b.com", "c.com"],
+        "signals": [_sig("favicon_hash", "abc"), _sig("tracker_id", "G-ABCDEF12")],
+        "claims": [{"item_code": c} for c in ("PAY_BANK", "PAY_QRIS", "PAY_VA", "ADS_NETWORK", "ADS_REDIRECT", "DEEP_ENV", "EVID_BASIC")],
+    }
+    status, pv = api.json("POST", "/v1/clusters/track", body)  # commit tidak diisi = preview
+    assert status == 200 and pv["committed"] is False
+    assert pv["score"]["raw_points"] == 22 and pv["score"]["capped_points"] == 20 and pv["score"]["cap_applied"]
+    assert any(w["code"] == "cap_exceeded" for w in pv["warnings"])
+    _, after = api.json("GET", "/v1/clusters/state")
+    assert after["cluster_count"] == before["cluster_count"] and after["submission_count"] == before["submission_count"]
+
+    status, spec = api.json("GET", "/openapi.json")
+    assert status == 200
+    for path in ("/v1/clusters/signal-classes", "/v1/domains/normalize", "/v1/clusters/validate", "/v1/clusters/track", "/v1/clusters/state", "/v1/clusters/{cluster_id}/export"):
+        assert path in spec["paths"], path

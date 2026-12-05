@@ -16,7 +16,7 @@ Dokumen lengkap: ${base}/docs
 JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 
 ## Alur yang disarankan
-1. GET /v1/item-codes -> item_code valid beserta poinnya.
+1. GET /v1/item-codes -> item_code valid beserta poinnya. Untuk klaster/domain: lihat bagian "Domain, klaster, dan kuota skor" di bawah.
 2. Susun payload. Mulai dari contoh: GET /v1/example (lengkap, 12 bagian, semua tipe blok) atau GET /v1/example?kind=minimal; ubah isinya, jangan mengarang struktur. Contoh minimal juga ada di bagian bawah halaman ini.
 3. POST /v1/validate -> cepat, TANPA render dan tidak dihitung sebagai render (aman dipanggil berulang). Ulangi sampai {"valid": true}. Baca issues[].path dan hint untuk memperbaiki.
 4. Render. Pilih salah satu:
@@ -35,6 +35,18 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 - BATAS LAJU: tujuan hanya menerima 1 submission per 5 menit, global untuk semua dossier. Job diantrekan dan dikirim satu per satu; N dossier butuh sekitar N x 5 menit. Respons submit memuat estimated_submit_at; GET /v1/worker memuat next_submit_allowed_at dan pending_jobs. Jangan mengulang-ulang submit: job aktif yang sama tidak digandakan.
 - Pengiriman memakai sink yang dikonfigurasi server. Bawaan "dry-run": TIDAK mengirim ke mana pun, hanya menandai submission.state="dry_run". Cek GET /v1/worker untuk sink aktif.
 - Cek GET /v1/storage sebelum mengandalkan data tersimpan: durable=false berarti data hilang saat server restart.
+
+## Domain, klaster, dan kuota skor (modul cluster_validator)
+Dipakai SEBELUM menyusun payload dossier, untuk mengisi \`cluster_claim\`, \`cluster.verified_domains\`, dan klaim KLASTER_*.
+Alur: (1) GET /v1/clusters/signal-classes -> (2) POST /v1/domains/normalize -> (3) POST /v1/clusters/validate -> (4) POST /v1/clusters/track (preview) -> (5) POST /v1/clusters/track dengan commit=true -> (6) GET /v1/clusters/{cluster_id}/export?seed_domain=... -> salin hasilnya ke payload dossier.
+- Normalisasi: URL mentah (skema, www., port, path, huruf kapital) -> normalized_host + etld_plus_one (mis. m.slot123.xyz dan rtp.slot123.xyz -> slot123.xyz). unique_etld_plus_one siap dipakai sebagai cluster_claim. IP dan host tanpa domain terdaftar masuk "rejected" dengan kode.
+- Sinyal independen/kuat: favicon_hash, tracker_id (G-, GTM-, ca-pub-, Pixel), tls_san, apk_cert, naming_pattern. Sinyal LEMAH: ns_pair, shared_ip, asn. Sinyal lemah TIDAK boleh berdiri sendiri: klaster yang hanya punya sinyal lemah = INVALID (HTTP tetap 200; baca "valid" dan "errors").
+- Format sinyal: {"signal_class":"favicon_hash","value":"9f3b1c7a"}. signal_class di luar daftar ditolak (400).
+- recommended_item_codes (semua yang syaratnya terpenuhi): KLASTER_SIG1 (>=1 sinyal independen, 1 poin); KLASTER_SIG2 (>=2 sinyal dari >=2 kelas independen, 2 poin); KLASTER_3 (>=3 domain eTLD+1 unik + >=2 kelas, 3 poin); KLASTER_10 (>=10 domain unik + >=2 kelas, 3 poin). Domain dihitung per eTLD+1, bukan per host: 3 subdomain dari satu domain = 1 domain.
+- Cap dan pengali (POST /v1/clusters/track): total poin klaim satu klaster maks 20 (kelebihan dipotong + warning cap_exceeded). Klaster ke-1..4 = 1.0x, ke-5 dst. = 0.5x. Submission ke-1..60 (unik per seed_domain) = 1.0x, ke-61 dst. = 0.5x. effective_points = capped_points x kedua pengali.
+- PENTING: track TANPA commit=true hanyalah PREVIEW (state tidak berubah; aman diulang). commit=true mendaftarkan klaster/submission PERMANEN dan memakai kuota pengali; TIDAK ada endpoint pembatalan. Jangan commit untuk uji coba. GET /v1/clusters/state menampilkan next_cluster_multiplier dan next_submission_multiplier.
+- track memakai katalog resmi + aturan skor dossier lebih dulu (points opsional untuk 40 kode resmi). Klaim KLASTER_* yang tidak didukung data klaster muncul di cluster_claims_unsupported dan warnings.
+- Hasil export (cluster_claim, item_codes) disalin ke payload dossier: cluster_claim -> field cluster_claim; item_codes -> klaim di claims[] (isi basis dan evidence_ref sendiri).
 
 ## Aturan payload (penyebab 400 paling sering)
 - Opsional "branding" (title, subtitle, footer): bila dikosongkan, kop dan footer memakai bawaan "HACKATHON 303 | BERANTAS WEB ILEGAL DI INDO / IMPHNEN ...". Isi sendiri bila acaranya lain.

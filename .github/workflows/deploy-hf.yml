@@ -20,11 +20,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r python/requirements.txt pytest pypdf
+      - run: python -m pytest python/tests -v
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-liberation
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - run: npm test
-      - run: pip install -r tests_py/requirements.txt && python -m pytest tests_py -v
+      - run: python -m pytest tests_py -v
 
   deploy:
     needs: test
@@ -57,7 +61,8 @@ jobs:
         run: |
           git clone --depth 1 "https://$HF_USER:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" /tmp/space
           find /tmp/space -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -r Dockerfile .dockerignore package.json package-lock.json src docs examples /tmp/space/
+          cp -r Dockerfile .dockerignore package.json package-lock.json src docs examples python /tmp/space/
+          find /tmp/space/python -name __pycache__ -prune -exec rm -rf {} +
           {
             printf -- '---\ntitle: Dossier PDF Service\nemoji: 📄\ncolorFrom: gray\ncolorTo: gray\nsdk: docker\napp_port: 7860\npinned: false\n---\n\n'
             cat README.md

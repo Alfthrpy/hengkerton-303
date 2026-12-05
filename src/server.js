@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { dossierSchema } from "./schema.js";
 import { ScoringError, ITEM_CATALOG, ACT_GROUP, scoreClaims } from "./scoring.js";
 import { buildLlmsTxt } from "./llms.js";
@@ -13,6 +14,8 @@ import { createThrottle } from "./throttle.js";
 import { UI_HTML } from "./ui.js";
 import { renderDossier, closeBrowser } from "./render.js";
 import { buildOpenApi, SWAGGER_HTML } from "./openapi.js";
+import { createCluster, ClusterError } from "./cluster.js";
+import { normalizeBody, validateBody, trackBody, issuesOf } from "./cluster-schema.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const API_KEY = process.env.API_KEY ?? "";
@@ -109,6 +112,12 @@ export function buildServer(opts = {}) {
     auth: apiKey ? "Authorization: Bearer <API_KEY>" : "none",
     endpoints: [
       "GET /v1/item-codes",
+      "POST /v1/domains/normalize (domain/URL mentah -> eTLD+1)",
+      "POST /v1/clusters/validate (domain + sinyal -> item_code KLASTER_*)",
+      "POST /v1/clusters/track (cap 20 + pengali; commit=true untuk menyimpan)",
+      "GET /v1/clusters/{cluster_id}/export?seed_domain=",
+      "GET /v1/clusters/state",
+      "GET /v1/clusters/signal-classes",
       "GET /v1/example[?kind=full|minimal] (payload contoh siap kirim)",
       "POST /v1/validate",
       "POST /v1/dossier",
@@ -282,6 +291,96 @@ export function buildServer(opts = {}) {
     return reply.header("content-type", "text/html; charset=utf-8").send(r.html);
   });
 
+
+  // ======================= domain, klaster, kuota skor (modul Python cluster_validator) =======================
+  const cluster = opts.cluster ?? createCluster();
+  app.decorate("cluster", cluster);
+  const clusterState = () => path.join(store.dir, "cluster-state.json");
+  const HINT_CLUSTER = "Lihat GET /v1/clusters/signal-classes (kelas sinyal dan aturan kuota) dan GET /llms.txt.";
+
+  const parseWith = (schema, req, reply) => {
+    const parsed = schema.safeParse(req.body);
+    if (parsed.success) return parsed.data;
+    fail(reply, 400, "invalid_payload", "input tidak valid", HINT_CLUSTER, { issues: issuesOf(parsed.error) });
+    return null;
+  };
+  /** Jalankan fungsi modul klaster; ClusterError -> respons error terstruktur. */
+  const viaCluster = async (reply, fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof ClusterError) return fail(reply, err.status, err.code, err.message, err.hint ?? HINT_CLUSTER);
+      throw err;
+    }
+  };
+
+  app.get("/v1/clusters/signal-classes", async (_req, reply) => viaCluster(reply, () => cluster.catalog()));
+
+  app.post("/v1/domains/normalize", async (req, reply) => {
+    const body = parseWith(normalizeBody, req, reply);
+    if (!body) return;
+    return viaCluster(reply, () => cluster.run(["normalize"], body));
+  });
+
+  app.post("/v1/clusters/validate", async (req, reply) => {
+    const body = parseWith(validateBody, req, reply);
+    if (!body) return;
+    return viaCluster(reply, () => cluster.run(["validate"], body));
+  });
+
+  // Hitung skor klaster (cap 20 + pengali). Tanpa commit=true hanya preview; state tidak berubah.
+  app.post("/v1/clusters/track", async (req, reply) => {
+    const body = parseWith(trackBody, req, reply);
+    if (!body) return;
+    let scored;
+    try {
+      // Aturan skor dossier (JURI, 5 poin, ACT_*) dihitung dulu; modul klaster menerapkan cap dan pengali di atasnya.
+      scored = scoreClaims(body.claims.map((c) => ({ ...c, basis: "", evidence_ref: "" })), { cap_per_cluster: 20, strict_catalog: false });
+    } catch (err) {
+      if (err instanceof ScoringError) return scoringFail(reply, err);
+      throw err;
+    }
+    const args = ["track", "--state", clusterState(), ...(body.commit ? ["--commit"] : [])];
+    return viaCluster(reply, async () => {
+      const out = await cluster.runStateful(args, {
+        seed_domain: body.seed_domain,
+        cluster_id: body.cluster_id,
+        domains: body.domains,
+        signals: body.signals,
+        claims: scored.claims.map((c) => ({ item_code: c.item_code, points: c.effective_points })),
+      });
+      return {
+        ...out,
+        claims: scored.claims.map((c) => ({
+          item_code: c.item_code,
+          declared_points: c.points,
+          rule_points: c.effective_points,
+          adjustment: c.adjustment,
+        })),
+        rule_total_points: scored.total,
+        warnings: [...scored.warnings, ...out.warnings],
+        note: body.commit
+          ? "Tersimpan: klaster dan submission ini kini terdaftar permanen dan memakai kuota pengali."
+          : "PREVIEW: state tidak diubah. Kirim ulang dengan commit=true untuk menyimpan dan memakai kuota.",
+      };
+    });
+  });
+
+  app.get("/v1/clusters/state", async (_req, reply) => viaCluster(reply, () => cluster.runStateful(["state", "--state", clusterState()])));
+
+  // Payload siap gabung ke claims.json / payload dossier: cluster_claim (eTLD+1 unik) dan item_codes yang lolos.
+  app.get("/v1/clusters/:cluster_id/export", async (req, reply) => {
+    const parsed = z
+      .strictObject({
+        cluster_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/),
+        seed_domain: z.string().min(1).max(2048),
+      })
+      .safeParse({ cluster_id: req.params.cluster_id, ...(req.query ?? {}) });
+    if (!parsed.success) {
+      return fail(reply, 400, "invalid_payload", "parameter tidak valid", "Wajib: path cluster_id dan query ?seed_domain=<domain>.", { issues: issuesOf(parsed.error) });
+    }
+    return viaCluster(reply, () => cluster.runStateful(["export", "--state", clusterState()], parsed.data));
+  });
 
   // ======================= dossier tersimpan, job, status =======================
 
