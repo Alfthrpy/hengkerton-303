@@ -69,3 +69,9 @@ Section 1 (`claims.json`) dibuat otomatis; section buatanmu bernomor mulai 2.
 
 - Katalog resmi 40 `item_code` (poin dan kelas AUTO/SEMI/JURI) ada di `src/scoring.js` (`ITEM_CATALOG`); bisa ditimpa per request lewat `scoring.catalog` dan `scoring.item_classes`.
 - Teks kop/footer acara bisa diubah lewat `branding`.
+
+
+## Modul klaster (Python)
+
+`python/cluster_validator`: normalisasi domain ke eTLD+1, validasi klaster berbasis sinyal, dan pelacak cap/pengali skor.
+Dipakai lewat endpoint `/v1/domains/normalize`, `/v1/clusters/*` (lihat Swagger) atau CLI. Tes: `pip install -r python/requirements.txt pytest && python -m pytest python/tests`.

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { dossierSchema } from "./schema.js";
+import { clusterPaths, clusterSchemas } from "./openapi-cluster.js";
 
 const minimal = JSON.parse(readFileSync(new URL("../examples/minimal.json", import.meta.url), "utf8"));
 
@@ -80,6 +81,7 @@ export function buildOpenApi({ authRequired }) {
       }),
       "/v1/dossier.html": post("renderDossierHtml", "HTML mentah (debug layout)", "", { content: { "text/html": { schema: { type: "string" } } } }),
       ...storedPaths(errors, body),
+      ...clusterPaths(),
       "/v1/schema.json": {
         get: { operationId: "getPayloadSchema", summary: "JSON Schema payload (dengan deskripsi tiap field)", responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" } } } } } },
       },
@@ -88,11 +90,12 @@ export function buildOpenApi({ authRequired }) {
       securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Nilai `API_KEY` yang diset di server." } },
       schemas: {
         Dossier: payload,
+        ...clusterSchemas(),
         Error: {
           type: "object",
           properties: {
             error: { type: "string" },
-            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed", "invalid_id", "invalid_rev", "invalid_run_at", "invalid_state", "invalid_order", "invalid_number", "not_found", "job_not_cancellable"] },
+            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed", "invalid_id", "invalid_rev", "invalid_run_at", "invalid_state", "invalid_order", "invalid_number", "not_found", "job_not_cancellable", "cluster_not_found", "cluster_unavailable", "cluster_state_corrupt", "cluster_failed", "invalid_domain", "invalid_claim", "invalid_cluster_id"] },
             hint: { type: "string", description: "Langkah perbaikan" },
           },
         },

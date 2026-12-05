@@ -1,0 +1,23 @@
+[project]
+name = "cluster_validator"
+version = "0.1.0"
+description = "Normalisasi domain (eTLD+1), validasi klaster berbasis sinyal, dan pelacak cap/pengali skor."
+requires-python = ">=3.11"
+dependencies = ["tldextract>=5.1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+cluster-validator = "cluster_validator.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cluster_validator"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

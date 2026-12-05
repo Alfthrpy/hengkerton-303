@@ -5,3 +5,6 @@ out
 test
 scripts
 data
+python/tests
+**/__pycache__
+.pytest_cache
