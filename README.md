@@ -19,6 +19,9 @@ Image Docker (`Dockerfile`, port 7860) dipakai untuk HF Spaces. Deploy otomatis 
 saat push ke `main`: butuh secret GitHub `HF_TOKEN` (token tulis HF) dan `DOSSIER_API_KEY` (diset sebagai secret `API_KEY` di Space).
 Dokumentasi API: [`docs/API.md`](docs/API.md).
 
+Memutar API key: ubah secret `DOSSIER_API_KEY` di GitHub, lalu jalankan ulang workflow (Actions → Run workflow). Secret hanya dibaca saat job dimulai,
+menambah/mengubahnya tidak memicu deploy otomatis.
+
 ## Endpoint
 
 Semua `POST` menerima JSON (skema di `src/schema.js`, contoh lengkap di `examples/contoh-submission.json`).
