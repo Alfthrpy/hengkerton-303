@@ -264,3 +264,63 @@ test("item 5 poin AUTO (ACT_NXDOMAIN) nol tanpa item 1-4 poin", () => {
   assert.equal(sc([["ACT_NXDOMAIN", 5]]).total, 0);
   assert.equal(sc([["ACT_NXDOMAIN", 5], ["EVID_BASIC", 1]]).total, 6);
 });
+
+// ---- blok bebas: resep di docs harus valid dan benar-benar dirender ------------------
+
+test("resep lampiran di docs/API.md valid dan dirender apa adanya (env, kv, table, code)", async (t) => {
+  const md = readFileSync(new URL("../docs/API.md", import.meta.url), "utf8");
+  const part = md.slice(md.indexOf("### Resep lampiran umum"));
+  const fences = [...part.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(`[${m[1]}]`));
+  assert.equal(fences.length, 3, "tiga resep JSON di docs");
+  const blocks = fences.flat();
+  assert.deepEqual([...new Set(blocks.map((b) => b.type))].sort(), ["code", "kv", "paragraph", "table"]);
+
+  const d = minimal();
+  d.sections.push({ id: "lampiran", title: "Pemeriksaan lebih dalam", blocks });
+  assert.deepEqual(issuePaths(d), []);
+
+  const app = await mkApp();
+  t.after(() => app.close());
+  const html = (await app.inject({ method: "POST", url: "/v1/dossier.html", payload: d })).body;
+  assert.match(html, /APP_ENV=production\nDB_HOST=10\.0\.0\.5/, "isi code dipertahankan per baris");
+  assert.match(html, /<th>DB_DATABASE<\/th><td><code>slot123_prod<\/code><\/td>/, "nilai kv memakai markup `kode`");
+  assert.match(html, /<td class="mono nw">\/\.env<\/td>/, "kolom mono pada table");
+});
+
+test("blok bebas: HTML di-escape, markup tidak berlaku di code/label/header, batas sel dan tipe tak dikenal ditolak", async (t) => {
+  const app = await mkApp();
+  t.after(() => app.close());
+  const d = minimal();
+  d.sections[0].blocks.push(
+    { type: "code", text: "<script>alert(1)</script> `bukan-kode`" },
+    { type: "kv", rows: [["label `x`", "<b>nilai</b>"]] },
+    { type: "table", columns: ["Kolom `h`"], rows: [["<i>sel</i>"], []] },
+  );
+  const html = (await app.inject({ method: "POST", url: "/v1/dossier.html", payload: d })).body;
+  assert.ok(!html.includes("<script>alert"), "script tidak lolos");
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; `bukan-kode`/, "backtick di code tidak diubah");
+  assert.match(html, /<th>label `x`<\/th>/, "label kv tanpa markup");
+  assert.match(html, /<td>&lt;b&gt;nilai&lt;\/b&gt;<\/td>/);
+  assert.match(html, /<th>Kolom `h`<\/th>/, "header table tanpa markup");
+
+  const tooWide = minimal();
+  tooWide.sections[0].blocks.push({ type: "table", columns: ["a"], rows: [Array(13).fill("x")] });
+  assert.ok(issuePaths(tooWide).some((p) => p.includes("rows")));
+  const bad = minimal();
+  bad.sections[0].blocks.push({ type: "gambar", text: "x" });
+  assert.ok(issuePaths(bad).some((p) => p.startsWith("sections.0.blocks")));
+  const extra = minimal();
+  extra.sections[0].blocks.push({ type: "code", text: "x", lang: "bash" });
+  assert.ok(issuePaths(extra).length > 0, "field tak dikenal ditolak");
+});
+
+test("llms.txt dan docs menjelaskan blok bebas dan batas evidence_ref", async (t) => {
+  const app = await mkApp();
+  t.after(() => app.close());
+  const llms = (await app.inject({ method: "GET", url: "/llms.txt" })).body;
+  for (const needle of ["Isi section BEBAS", "## Tipe blok", "## Resep lampiran", "evidence_ref HANYA bisa menunjuk id SECTION atau SCREENSHOT", "TIDAK menyensor", "/docs"]) {
+    assert.ok(llms.includes(needle), needle);
+  }
+  const docs = (await app.inject({ method: "GET", url: "/docs" })).body;
+  assert.ok(docs.includes("### Referensi tipe blok") && docs.includes("### Resep lampiran umum"));
+});
