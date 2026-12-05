@@ -1,7 +1,15 @@
 # API Dossier PDF
 
 Base URL produksi: `https://petanihandal-timeline-detector.hf.space` (HF Space). Lokal: `http://localhost:3000`.
-Dokumen ini juga tersedia di `GET /docs`. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
+Dokumen ini juga tersedia di `GET /docs`.
+
+**Swagger UI**: `/swagger` (spesifikasi OpenAPI 3.1 di `/openapi.json`). Klik **Authorize**, isi API key, lalu *Try it out*.
+
+## API key
+
+Tidak ada key bawaan. Kamu yang membuatnya, mis. `openssl rand -hex 32`, lalu memasangnya sebagai secret GitHub
+`DOSSIER_API_KEY`; saat deploy nilainya dipasang sebagai secret `API_KEY` di Space. Klien mengirimnya sebagai
+`Authorization: Bearer <key>`. Halaman `/`, `/docs`, `/swagger`, `/openapi.json`, `/healthz` terbuka tanpa key. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
 
 Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <API_KEY>` (kecuali `/healthz`).
 
@@ -9,12 +17,23 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 
 | Method | Path | Respons |
 |---|---|---|
+| GET | `/v1/item-codes` | daftar `item_code` valid + poin |
+| POST | `/v1/validate` | **dry-run**: validasi payload + hitung poin, tanpa render (cepat) |
 | POST | `/v1/dossier.pdf` | `application/pdf`. Header `X-Pages` = jumlah halaman |
 | POST | `/v1/claims.json` | `claims.json` yang nomor halamannya cocok dengan PDF dari payload yang sama |
 | POST | `/v1/dossier` | `{ submission_id, pages, claims, pdf_base64 }` — PDF dan claims dari satu render |
 | POST | `/v1/dossier.html` | HTML mentah (debug layout) |
 | GET | `/v1/schema.json` | JSON Schema payload (dibuat dari validator yang sama) |
 | GET | `/healthz` | `{ "ok": true }` |
+| GET | `/llms.txt` | panduan ringkas untuk agent (plain text) |
+| GET | `/openapi.json`, `/swagger`, `/docs` | OpenAPI 3.1, Swagger UI, dokumen ini |
+
+## Untuk agent
+
+Mulai dari `GET /llms.txt`. Alur yang disarankan: `GET /v1/item-codes` → susun payload → `POST /v1/validate`
+sampai `valid: true` → `POST /v1/dossier` (PDF base64 + claims dari satu render). Payload **strict**: field yang tidak
+dikenal ditolak dengan `400`, jadi salah ketik (mis. `evidence_page` alih-alih `evidence_ref`) langsung ketahuan.
+Setiap field di `/v1/schema.json` punya deskripsi.
 
 ## Payload minimal
 
@@ -122,13 +141,17 @@ proporsi dijaga.
 
 ## Error
 
-| Status | Penyebab | Contoh body |
+Semua error berbentuk `{ "error", "code", "hint", "issues"? }`; `hint` berisi langkah perbaikan, `issues[]` (hanya
+untuk `400`) berisi `path` field yang salah dan `message`.
+
+| Status | `code` | Penyebab |
 |---|---|---|
-| 400 | payload tidak valid | `{"error":"input tidak valid","issues":[{"path":"claims.0.evidence_ref","message":"tidak ada section/screenshot dengan id 'nope'"}]}` |
-| 401 | `API_KEY` salah/kosong | `{"error":"unauthorized"}` |
-| 413 | body > batas | |
-| 422 | `item_code` tak dikenal tanpa `points` | `{"error":"item_code 'BARU_X' tidak ada di katalog poin; isi field 'points' pada klaim ini"}` |
-| 500 | render gagal | `{"error":"gagal merender dossier"}` |
+| 400 | `invalid_payload` | payload tidak valid / ada field tak dikenal, mis. `{"path":"claims.0.evidence_ref","message":"tidak ada section/screenshot dengan id 'nope'"}` |
+| 400 | `invalid_json` | body bukan JSON valid |
+| 401 | `unauthorized` | `API_KEY` salah/kosong |
+| 413 | `payload_too_large` | body > 25 MB |
+| 422 | `unknown_item_code` | `item_code` tak dikenal dan `points` tidak diisi |
+| 500 | `render_failed` | render gagal; coba lagi |
 
 ## Catatan
 
