@@ -24,6 +24,7 @@ jobs:
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - run: npm test
+      - run: pip install -r tests_py/requirements.txt && python -m pytest tests_py -v
 
   deploy:
     needs: test

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dossierSchema } from "./schema.js";
-import { ScoringError, DEFAULT_CATALOG, scoreClaims } from "./scoring.js";
+import { ScoringError, ITEM_CATALOG, ACT_GROUP, scoreClaims } from "./scoring.js";
 import { buildLlmsTxt } from "./llms.js";
 import { Store, ID_RE, REV_RE, JOB_ID_RE } from "./store.js";
 import { createQueue } from "./queue.js";
@@ -167,8 +167,21 @@ export function buildServer(opts = {}) {
 
   app.get("/v1/item-codes", async () => ({
     cap_per_cluster_default: 20,
-    note: "Kode di luar daftar ini wajib diberi `points` pada klaim. Katalog bisa ditimpa per request lewat `scoring.catalog`.",
-    items: Object.entries(DEFAULT_CATALOG).map(([item_code, points]) => ({ item_code, points })),
+    note: "40 kode resmi. Kode di luar daftar menghasilkan warnings[] dan wajib diberi `points`. Poin dan kelas bisa ditimpa per request lewat `scoring.catalog` dan `scoring.item_classes`.",
+    items: Object.entries(ITEM_CATALOG).map(([item_code, v]) => ({
+      item_code,
+      points: v.points,
+      class: v.class,
+      section: v.section,
+      group: ACT_GROUP.includes(item_code) ? "ACT" : null,
+    })),
+    rules: [
+      "Kelas JURI (PAY_DOSSIER, ACT_AD, ACT_FULL) bernilai 0 bila tidak ada item kelas AUTO di payload.",
+      "Item bernilai 5 poin bernilai 0 bila tidak ada item valid bernilai 1-4 poin.",
+      "Kelompok ACT_* tidak dijumlahkan: hanya nilai tertinggi yang dihitung.",
+      "Skor berlaku = min(total efektif, cap_per_cluster).",
+      "Kode di luar daftar menghasilkan warnings[] (atau 422 bila scoring.strict_catalog=true).",
+    ],
   }));
 
   /** Validasi payload; kirim 400 dan kembalikan null bila gagal. */
@@ -193,11 +206,19 @@ export function buildServer(opts = {}) {
       return {
         valid: true,
         submission_id: doc.submission_id,
-        claims: s.claims.map((c) => ({ item_code: c.item_code, points: c.points, evidence_ref: c.evidence_ref })),
+        claims: s.claims.map((c) => ({
+          item_code: c.item_code,
+          points: c.points,
+          effective_points: c.effective_points,
+          adjustment: c.adjustment,
+          evidence_ref: c.evidence_ref,
+        })),
+        declared_points: s.declaredTotal,
         total_points: s.total,
         capped_points: s.capped,
         cap_per_cluster: s.cap,
         over_cap: s.overCap,
+        warnings: s.warnings,
         note: "Nomor halaman bukti baru diketahui setelah render (POST /v1/dossier).",
       };
     } catch (err) {
@@ -247,6 +268,9 @@ export function buildServer(opts = {}) {
       submission_id: r.doc.submission_id,
       pages: r.pages,
       claims: r.claims,
+      warnings: r.warnings,
+      pdf_bytes: r.pdf.length,
+      images_compressed: r.imagesCompressed,
       pdf_base64: Buffer.from(r.pdf).toString("base64"),
     };
   });
@@ -480,8 +504,14 @@ export function buildServer(opts = {}) {
   );
 
   app.setErrorHandler((err, req, reply) => {
-    if (err.statusCode === 413) {
-      return fail(reply, 413, "payload_too_large", "body terlalu besar", "Kecilkan gambar screenshot (batas 25 MB).");
+    if (err.statusCode === 413 || err.name === "PdfTooLargeError") {
+      return fail(
+        reply,
+        413,
+        "payload_too_large",
+        err.name === "PdfTooLargeError" ? err.message : "body terlalu besar",
+        "Kecilkan atau kurangi gambar screenshot (batas 25 MB; server sudah mencoba mengompres gambar).",
+      );
     }
     if (err.statusCode && err.statusCode < 500) {
       const code = err.code === "FST_ERR_CTP_INVALID_JSON_BODY" ? "invalid_json" : "bad_request";

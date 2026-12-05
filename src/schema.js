@@ -17,6 +17,12 @@ const shortText = z.string().max(500);
 
 const isoDate = z.iso.datetime({ offset: true });
 
+/** Satu domain valid: huruf kecil, tanpa skema, tanpa "www.", tanpa path, tanpa port. */
+const DOMAIN_RE = /^(?!www\.)(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+const CATEGORY_CODES = ["judol", "penipuan", "ilegal_lain", "tidak_yakin"];
+const MAX_FOUND_TO_SUBMIT_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 // ---- blok konten ---------------------------------------------------------
 
 const paragraph = z.strictObject({
@@ -116,15 +122,18 @@ export const dossierSchema = z
       name: shortText,
       members: z.number().int().min(1).max(50),
     }),
-    seed_domain: z.string().min(1).max(253),
+    seed_domain: z
+      .string()
+      .regex(DOMAIN_RE, "harus satu domain huruf kecil, mis. contoh-slot123.xyz (tanpa http://, tanpa www., tanpa path, tanpa port)")
+      .describe("Satu domain, huruf kecil. TANPA skema (http://), TANPA 'www.', tanpa path, tanpa port. Mis. contoh-slot123.xyz"),
     category: z.strictObject({
-      /** Nilai untuk `category_claim` di claims.json, mis. "judol". */
-      code: z.string().max(40),
+      /** Nilai untuk `category_claim` di claims.json. */
+      code: z.enum(CATEGORY_CODES).describe("Salah satu: judol, penipuan, ilegal_lain, tidak_yakin. Menjadi `category_claim` di claims.json"),
       /** Label yang tampil, mis. "Judi daring". */
       label: shortText,
     }),
-    found_at: isoDate.describe("Waktu temuan, ISO-8601 DENGAN offset zona. Mis. 2026-12-05T14:20:00+07:00 (+07:00 tampil WIB)"),
-    submitted_at: isoDate.describe("Waktu submit, ISO-8601 dengan offset zona"),
+    found_at: isoDate.describe("Waktu temuan, ISO-8601 DENGAN offset zona. Mis. 2026-12-05T14:20:00+07:00 (+07:00 tampil WIB). Tidak boleh di masa depan, tidak boleh setelah submitted_at, dan tidak boleh lebih dari 24 jam sebelum submitted_at"),
+    submitted_at: isoDate.describe("Waktu submit, ISO-8601 dengan offset zona. Paling lama 24 jam setelah found_at"),
     cluster: z.strictObject({
       id: shortText,
       verified_domains: z.number().int().min(1).max(10_000),
@@ -141,7 +150,9 @@ export const dossierSchema = z
     cluster_claim: z.array(z.string().max(253)).max(500).default([]),
     cluster_claim_note: text.optional(),
     tools_used: z.array(shortText).max(50).default([]),
-    ai_used: z.array(shortText).max(50).default([]),
+    ai_used: z.array(shortText.min(1)).min(1).max(50).describe("WAJIB, minimal 1 entri: model/layanan AI yang dipakai, mis. 'deepseek/deepseek-v4.1-flash via api.netra.sh'"),
+    /** Peran AI untuk bagian "Metode" (opsional). */
+    ai_role: text.optional().describe("Opsional: satu-dua kalimat peran AI di pekerjaan ini; tampil di bagian 'Metode'"),
     contact: shortText,
 
     /** Teks kop/footer. Semua opsional; bawaan mengikuti contoh dossier. */
@@ -167,10 +178,30 @@ export const dossierSchema = z
         handbook_ref: shortText.default("Handbook Bagian 6"),
         /** Tambahan/timpaan katalog poin: { ITEM_CODE: poin }. */
         catalog: z.record(z.string(), z.number().int().min(0).max(100)).optional(),
+        /** Timpa kelas verifikasi: { ITEM_CODE: "AUTO" | "SEMI" | "JURI" }. */
+        item_classes: z.record(z.string(), z.enum(["AUTO", "SEMI", "JURI"])).optional(),
+        /** true: tolak (422) item_code di luar katalog sistem penilai; false: hanya beri peringatan. */
+        strict_catalog: z.boolean().default(false).describe("true = tolak item_code di luar katalog GET /v1/item-codes; false (bawaan) = hanya warnings[]"),
       })
-      .default({ cap_per_cluster: 20, handbook_ref: "Handbook Bagian 6" }),
+      .default({ cap_per_cluster: 20, handbook_ref: "Handbook Bagian 6", strict_catalog: false }),
   })
   .superRefine((doc, ctx) => {
+    // found_at vs submitted_at
+    const found = Date.parse(doc.found_at);
+    const submitted = Date.parse(doc.submitted_at);
+    if (found > submitted) {
+      ctx.addIssue({ code: "custom", path: ["found_at"], message: "found_at tidak boleh setelah submitted_at" });
+    } else if (submitted - found > MAX_FOUND_TO_SUBMIT_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["found_at"],
+        message: "found_at tidak boleh lebih dari 24 jam sebelum submitted_at",
+      });
+    }
+    if (found > Date.now() + CLOCK_SKEW_MS) {
+      ctx.addIssue({ code: "custom", path: ["found_at"], message: "found_at tidak boleh di masa depan" });
+    }
+
     // id section + screenshot harus unik
     const seen = new Map();
     const register = (refId, path) => {

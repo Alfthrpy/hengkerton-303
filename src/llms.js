@@ -39,13 +39,19 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 ## Aturan payload (penyebab 400 paling sering)
 - Opsional "branding" (title, subtitle, footer): bila dikosongkan, kop dan footer memakai bawaan "HACKATHON 303 | BERANTAS WEB ILEGAL DI INDO / IMPHNEN ...". Isi sendiri bila acaranya lain.
 - Strict: field yang tidak dikenal DITOLAK. Periksa ejaan; gunakan evidence_ref (bukan evidence_page).
+- seed_domain: SATU domain huruf kecil, tanpa http://, tanpa www., tanpa path, tanpa port (mis. contoh-slot123.xyz).
+- category.code hanya: judol | penipuan | ilegal_lain | tidak_yakin.
+- found_at tidak boleh setelah submitted_at, tidak lebih dari 24 jam sebelumnya, dan tidak di masa depan.
+- ai_used WAJIB minimal 1 entri (tampil di bagian "Metode"; ai_role opsional untuk peran AI).
+- Skor: JURI (PAY_DOSSIER, ACT_AD, ACT_FULL) = 0 tanpa item AUTO; item 5 poin = 0 tanpa item 1-4 poin; kelompok ACT_* hanya nilai tertinggi; skor berlaku = min(total efektif, 20). Lihat effective_points dan adjustment di /v1/validate.
+- item_code di luar /v1/item-codes -> warnings[] (periksa selalu); scoring.strict_catalog=true menolaknya.
 - Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.
-- item_code tidak boleh ganda. Kode yang tidak ada di /v1/item-codes wajib diberi "points".
+- item_code tidak boleh ganda. Katalog resmi 40 kode (poin bawaan + kelas AUTO/SEMI/JURI) ada di /v1/item-codes; "points" hanya perlu untuk kode di luar katalog atau menimpa poin bawaan.
 - found_at dan submitted_at: ISO-8601 dengan offset zona, mis. 2026-12-05T14:20:00+07:00.
 - Teks bebas: hanya markup \`kode\` (monospace). HTML tidak dirender, selalu di-escape.
 - Tipe blok section: paragraph, note, bullets, code, kv, table, screenshot. Bagian 1 (claims.json) dibuat otomatis; section buatan Anda bernomor mulai 2.
 - Screenshot: "image" = data URI base64 (png/jpeg/webp). URL tidak diambil. Tanpa image muncul kotak placeholder.
-- Batas: body 25 MB, 1 render sekitar 1 detik, maks 3 render paralel (sisanya antre).
+- Batas: body 25 MB; PDF final maks 25 MB (gambar dikompres otomatis bila besar, lalu 413 payload_too_large bila tetap melebihi), 1 render sekitar 1 detik, maks 3 render paralel (sisanya antre).
 
 ## Format error
 HTTP 4xx/5xx dengan JSON: {"error": "<pesan>", "code": "<kode>", "hint": "<langkah perbaikan>", "issues": [{"path": "claims.0.evidence_ref", "message": "..."}]}

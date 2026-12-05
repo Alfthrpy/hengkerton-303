@@ -13,6 +13,7 @@
   ],
   "cluster_claim": ["contoh.example"],
   "tools_used": ["curl"],
+  "ai_used": ["model-contoh via api.example"],
   "contact": "ketua@example.com",
   "sections": [
     {

@@ -60,7 +60,7 @@ export function buildDossierHtml(doc, scored, pageOf) {
     .map(
       (c) =>
         `<tr><td class="mono">${esc(c.item_code)}</td><td>${inline(c.basis)}</td>` +
-        `<td class="r">${c.points}</td><td>Hal. ${pageOf(c.evidence_ref)}</td></tr>`,
+        `<td class="r">${c.effective_points}</td><td>Hal. ${pageOf(c.evidence_ref)}</td></tr>`,
     )
     .join("\n");
   parts.push(
@@ -76,6 +76,11 @@ ${claimRows}
 </tfoot>
 </table>`,
   );
+  for (const c of scored.claims.filter((x) => x.adjustment)) {
+    parts.push(
+      `<p class="note">${esc(c.item_code)} dihitung 0 poin (diklaim ${c.points}): ${esc(c.adjustment)}.</p>`,
+    );
+  }
   if (scored.overCap) {
     parts.push(
       `<p class="note">Total di atas batas cap. Sesuai ${esc(doc.scoring.handbook_ref)}, skor yang berlaku adalah ${scored.capped}.</p>`,
@@ -89,6 +94,16 @@ ${claimRows}
     );
   }
 
+  // ---- metode (otomatis dari tools_used dan ai_used) -----------------------
+  const method = [];
+  if (doc.tools_used.length) method.push(`Alat bantu: ${doc.tools_used.map((t) => `<code>${esc(t)}</code>`).join(", ")}.`);
+  method.push(
+    `Model AI yang digunakan: ${doc.ai_used.map((t) => `<code>${esc(t)}</code>`).join(", ")}.` +
+      (doc.ai_role ? ` ${inline(doc.ai_role)}` : ""),
+  );
+  // Tampil di awal halaman blok claims.json (satu halaman dengannya), bukan di sampul yang sudah penuh.
+  const methodHtml = h(2, "Metode") + `<p>${method.join(" ")}</p>`;
+
   // ---- bagian 1: claims.json (otomatis) ----------------------------------
   const clusterNote =
     doc.cluster_claim_note ??
@@ -99,6 +114,7 @@ ${claimRows}
 
   parts.push(
     `<section class="sec break">` +
+      methodHtml +
       h(2, "1. Blok klaim terstruktur (<code>claims.json</code>)", CLAIMS_SECTION_ID) +
       `<p>Blok berikut disalin persis dari <code>claims.json</code> yang dikirim bersama dossier. ` +
       `Pipeline panitia membandingkan setiap klaim dengan halaman bukti di dokumen ini dan dengan hasil ` +
