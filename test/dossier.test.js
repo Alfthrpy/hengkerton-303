@@ -94,3 +94,14 @@ test("contoh payload di examples/ valid", () => {
     assert.ok(r.success, f);
   }
 });
+
+test("OpenAPI memuat semua endpoint dan skema payload", async () => {
+  const res = await app.inject({ method: "GET", url: "/openapi.json" });
+  assert.equal(res.statusCode, 200);
+  const spec = res.json();
+  assert.equal(spec.openapi, "3.1.0");
+  for (const p of ["/v1/dossier.pdf", "/v1/claims.json", "/v1/dossier", "/v1/dossier.html"]) assert.ok(spec.paths[p], p);
+  assert.ok(spec.components.schemas.Dossier.properties.submission_id);
+  const ui = await app.inject({ method: "GET", url: "/swagger" });
+  assert.match(ui.body, /SwaggerUIBundle/);
+});

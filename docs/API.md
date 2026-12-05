@@ -1,7 +1,15 @@
 # API Dossier PDF
 
 Base URL produksi: `https://petanihandal-timeline-detector.hf.space` (HF Space). Lokal: `http://localhost:3000`.
-Dokumen ini juga tersedia di `GET /docs`. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
+Dokumen ini juga tersedia di `GET /docs`.
+
+**Swagger UI**: `/swagger` (spesifikasi OpenAPI 3.1 di `/openapi.json`). Klik **Authorize**, isi API key, lalu *Try it out*.
+
+## API key
+
+Tidak ada key bawaan. Kamu yang membuatnya, mis. `openssl rand -hex 32`, lalu memasangnya sebagai secret GitHub
+`DOSSIER_API_KEY`; saat deploy nilainya dipasang sebagai secret `API_KEY` di Space. Klien mengirimnya sebagai
+`Authorization: Bearer <key>`. Halaman `/`, `/docs`, `/swagger`, `/openapi.json`, `/healthz` terbuka tanpa key. Semua body `POST` berupa JSON (`content-type: application/json`), maks 25 MB.
 
 Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <API_KEY>` (kecuali `/healthz`).
 
