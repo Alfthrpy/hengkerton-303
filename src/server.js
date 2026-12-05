@@ -10,13 +10,14 @@ import { createQueue } from "./queue.js";
 import { createSink } from "./sinks.js";
 import { createWorker } from "./worker.js";
 import { createThrottle } from "./throttle.js";
+import { UI_HTML } from "./ui.js";
 import { renderDossier, closeBrowser } from "./render.js";
 import { buildOpenApi, SWAGGER_HTML } from "./openapi.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const API_KEY = process.env.API_KEY ?? "";
 // Halaman informasi tanpa data sensitif; sisanya butuh API key bila di-set.
-const PUBLIC_PATHS = new Set(["/", "/healthz", "/docs", "/swagger", "/openapi.json", "/llms.txt"]);
+const PUBLIC_PATHS = new Set(["/", "/healthz", "/docs", "/swagger", "/openapi.json", "/llms.txt", "/ui"]);
 const BODY_LIMIT = Number(process.env.BODY_LIMIT_MB ?? 25) * 1024 * 1024;
 
 const HINT_SCHEMA = "Lihat GET /llms.txt (panduan), GET /v1/schema.json (skema), atau POST /v1/validate (dry-run tanpa render).";
@@ -30,6 +31,7 @@ const baseUrl = (req) =>
   `${req.headers["x-forwarded-proto"] ?? "http"}://${req.headers["x-forwarded-host"] ?? req.headers.host}`;
 
 /**
+ * @param opts.apiKey            kunci API (bawaan: env API_KEY; kosong = tanpa auth)
  * @param opts.dataDir           lokasi penyimpanan (bawaan: env DATA_DIR, atau ./data)
  * @param opts.sink              sink pengiriman (bawaan: dari env SUBMIT_SINK)
  * @param opts.workerIntervalMs  0 = worker tidak berjalan otomatis (untuk tes)
@@ -40,6 +42,7 @@ export function buildServer(opts = {}) {
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: BODY_LIMIT });
 
   // ---- penyimpanan, antrean, worker ----
+  const apiKey = opts.apiKey ?? API_KEY;
   const store = new Store(opts.dataDir ?? process.env.DATA_DIR ?? "./data");
   const queue = createQueue(store, { maxAttempts: Number(process.env.SUBMIT_MAX_ATTEMPTS ?? 5) });
   const autoSubmit = process.env.AUTO_SUBMIT === "true";
@@ -87,9 +90,9 @@ export function buildServer(opts = {}) {
   app.addHook("onClose", async () => worker.stop());
 
   app.addHook("onRequest", async (req, reply) => {
-    if (!API_KEY || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
+    if (!apiKey || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
     const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
-    const want = Buffer.from(API_KEY);
+    const want = Buffer.from(apiKey);
     if (given.length !== want.length || !timingSafeEqual(given, want)) {
       return fail(reply, 401, "unauthorized", "API key salah atau tidak ada", "Kirim header `Authorization: Bearer <API_KEY>`.");
     }
@@ -103,7 +106,7 @@ export function buildServer(opts = {}) {
     swagger: "/swagger",
     llms: "/llms.txt",
     openapi: "/openapi.json",
-    auth: API_KEY ? "Authorization: Bearer <API_KEY>" : "none",
+    auth: apiKey ? "Authorization: Bearer <API_KEY>" : "none",
     endpoints: [
       "GET /v1/item-codes",
       "POST /v1/validate",
@@ -116,6 +119,8 @@ export function buildServer(opts = {}) {
       "GET /v1/dossiers",
       "GET /v1/dossiers/{id}",
       "GET /v1/dossiers/{id}/pdf",
+      "GET /v1/dossiers/by-number/{n}[/pdf]",
+      "GET /ui (halaman unduh untuk manusia)",
       "POST /v1/dossiers/{id}/submit",
       "GET /v1/jobs",
       "GET /v1/storage",
@@ -124,12 +129,19 @@ export function buildServer(opts = {}) {
   }));
 
   // Panduan untuk agent: ringkas, plain text, URL dasar mengikuti host permintaan.
+  const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'";
+
+  // Halaman unduh untuk manusia: statis, tidak memuat data; API key diisi di peramban dan hanya disimpan di tab itu.
+  app.get("/ui", async (_req, reply) =>
+    reply.header("content-type", "text/html; charset=utf-8").header("content-security-policy", csp).send(UI_HTML),
+  );
+
   app.get("/llms.txt", async (req, reply) =>
-    reply.header("content-type", "text/plain; charset=utf-8").send(buildLlmsTxt(baseUrl(req), Boolean(API_KEY))),
+    reply.header("content-type", "text/plain; charset=utf-8").send(buildLlmsTxt(baseUrl(req), Boolean(apiKey))),
   );
 
   // Swagger UI (aset dari CDN jsDelivr di peramban). "Authorize" -> isi API key untuk Try it out.
-  const openapi = buildOpenApi({ authRequired: Boolean(API_KEY) });
+  const openapi = buildOpenApi({ authRequired: Boolean(apiKey) });
   app.get("/openapi.json", async () => openapi);
   app.get("/swagger", async (_req, reply) => reply.header("content-type", "text/html; charset=utf-8").send(SWAGGER_HTML));
 
@@ -242,6 +254,7 @@ export function buildServer(opts = {}) {
   const limitOf = (q) => Math.min(Math.max(Number(q.limit) || 50, 1), 200);
 
   const summary = (m) => ({
+    ...(m.no ? { no: m.no } : {}),
     submission_id: m.submission_id,
     rev: m.rev,
     created_at: m.created_at,
@@ -291,10 +304,34 @@ export function buildServer(opts = {}) {
     return reply.code(201).send({ ...summary(meta), claims: meta.claims, job, links: links(meta) });
   });
 
-  app.get("/v1/dossiers", async (req) => {
-    const rows = await store.listDossiers({ limit: limitOf(req.query) });
-    return { count: rows.length, items: rows.map(summary) };
+  // Daftar dengan nomor urut `no` (1 = tertua). `order=desc` hanya membalik tampilan; nomornya tetap.
+  app.get("/v1/dossiers", async (req, reply) => {
+    const order = req.query.order ?? "asc";
+    if (order !== "asc" && order !== "desc") {
+      return fail(reply, 400, "invalid_order", "order tidak valid", "Pilihan: asc (tertua dulu, bawaan) atau desc.");
+    }
+    const all = await store.listDossiers();
+    const rows = order === "desc" ? [...all].reverse() : all;
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const items = rows.slice(offset, offset + limitOf(req.query));
+    return { total: all.length, count: items.length, offset, order, items: items.map(summary) };
   });
+
+  // Ambil dossier ke-N (1 = tertua, `last` = terbaru) tanpa perlu tahu submission_id.
+  async function byNumber(req, reply) {
+    const raw = req.params.n;
+    if (!/^(\d{1,9}|last)$/.test(raw)) {
+      fail(reply, 400, "invalid_number", "nomor tidak valid", "Pakai bilangan bulat >= 1 (1 = dossier tertua) atau `last` (terbaru).");
+      return null;
+    }
+    const all = await store.listDossiers();
+    const row = all[(raw === "last" ? all.length : Number(raw)) - 1];
+    if (!row) {
+      fail(reply, 404, "not_found", `dossier nomor ${raw} tidak ada`, all.length ? `Saat ini ada ${all.length} dossier (nomor 1..${all.length}).` : "Belum ada dossier tersimpan.");
+      return null;
+    }
+    return row;
+  }
 
   app.get("/v1/dossiers/:id", async (req, reply) => {
     const { id } = req.params;
@@ -305,26 +342,44 @@ export function buildServer(opts = {}) {
     return { ...summary(meta), claims: meta.claims, revisions: await store.listRevs(id), links: links(meta) };
   });
 
-  const fileRoute = (route, name, type, disposition) =>
+  async function sendStored(reply, id, rev, name, type, disposition) {
+    const meta = await store.getMeta(id, rev);
+    if (!meta) return notFound(reply, "dossier");
+    const data = await store.readFile(id, meta.rev, name);
+    if (!data) return notFound(reply, `berkas ${name}`);
+    return reply
+      .header("content-type", type)
+      .header("content-disposition", `${disposition}; filename="${id}-${name}"`)
+      .header("x-submission-id", id)
+      .header("x-rev", meta.rev)
+      .header("x-sha256", meta.sha256)
+      .header("cache-control", "private, no-store")
+      .send(data);
+  }
+
+  const FILE_ROUTES = [
+    ["pdf", "dossier.pdf", "application/pdf", "inline"],
+    ["claims.json", "claims.json", "application/json", "inline"],
+    ["payload.json", "payload.json", "application/json", "attachment"],
+  ];
+  for (const [route, name, type, disposition] of FILE_ROUTES) {
     app.get(`/v1/dossiers/:id/${route}`, async (req, reply) => {
       const { id } = req.params;
       if (!ID_RE.test(id)) return badId(reply);
       if (req.query.rev !== undefined && !REV_RE.test(req.query.rev)) return badRev(reply);
-      const meta = await store.getMeta(id, req.query.rev);
-      if (!meta) return notFound(reply, "dossier");
-      const data = await store.readFile(id, meta.rev, name);
-      if (!data) return notFound(reply, `berkas ${name}`);
-      return reply
-        .header("content-type", type)
-        .header("content-disposition", `${disposition}; filename="${id}-${name}"`)
-        .header("x-rev", meta.rev)
-        .header("x-sha256", meta.sha256)
-        .header("cache-control", "private, no-store")
-        .send(data);
+      return sendStored(reply, id, req.query.rev, name, type, disposition);
     });
-  fileRoute("pdf", "dossier.pdf", "application/pdf", "inline");
-  fileRoute("claims.json", "claims.json", "application/json", "inline");
-  fileRoute("payload.json", "payload.json", "application/json", "attachment");
+    app.get(`/v1/dossiers/by-number/:n/${route}`, async (req, reply) => {
+      const row = await byNumber(req, reply);
+      if (row) return sendStored(reply, row.submission_id, row.rev, name, type, disposition);
+    });
+  }
+
+  app.get("/v1/dossiers/by-number/:n", async (req, reply) => {
+    const row = await byNumber(req, reply);
+    if (!row) return;
+    return { ...summary(row), claims: row.claims, revisions: await store.listRevs(row.submission_id), links: links(row) };
+  });
 
   app.delete("/v1/dossiers/:id", async (req, reply) => {
     const { id } = req.params;

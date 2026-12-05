@@ -9,7 +9,7 @@ export function buildLlmsTxt(base, auth) {
 > Kirim JSON data mentah submission, terima PDF "Dossier Temuan" dan claims.json. Nomor halaman bukti dihitung server dari hasil render, jadi PDF dan claims.json selalu konsisten.
 
 Base URL: ${base}
-Auth: ${auth ? "header \`Authorization: Bearer <API_KEY>\` wajib untuk semua /v1/*. Halaman informasi (/, /llms.txt, /docs, /swagger, /openapi.json, /healthz) terbuka." : "tidak ada"}
+Auth: ${auth ? "header \`Authorization: Bearer <API_KEY>\` wajib untuk semua /v1/*. Halaman informasi (/, /llms.txt, /docs, /swagger, /openapi.json, /ui, /healthz) terbuka." : "tidak ada"}
 OpenAPI 3.1: ${base}/openapi.json
 Swagger UI: ${base}/swagger
 Dokumen lengkap: ${base}/docs
@@ -24,7 +24,9 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 
 ## Menyimpan dan mengirim (opsional)
 - POST /v1/dossiers -> render + SIMPAN sebagai revisi baru; respons berisi metadata dan links (pdf, claims, payload, submit). Tambahkan ?submit=true untuk langsung mengantrekan pengiriman.
-- GET /v1/dossiers, GET /v1/dossiers/{id}[?rev=], GET /v1/dossiers/{id}/pdf, DELETE /v1/dossiers/{id}[?rev=] (permanen).
+- GET /v1/dossiers (tiap item punya "no": 1 = tertua; ?order=asc|desc&offset=&limit=), GET /v1/dossiers/{id}[?rev=], GET /v1/dossiers/{id}/pdf, DELETE /v1/dossiers/{id}[?rev=] (permanen).
+- Ambil dossier ke-N: GET /v1/dossiers/by-number/{n} (atau .../pdf, .../claims.json); n=1 tertua, n=last terbaru. Nomor bergeser bila ada yang dihapus; untuk rujukan tetap pakai submission_id + rev.
+- Manusia bisa melihat dan mengunduh lewat halaman web ${base}/ui (API key diketik di halaman).
 - POST /v1/dossiers/{id}/submit[?rev=&run_at=ISO8601+offset] -> antrekan pengiriman, opsional terjadwal. GET /v1/jobs, GET /v1/jobs/{id}, DELETE /v1/jobs/{id} (batalkan yang pending).
 - BATAS LAJU: tujuan hanya menerima 1 submission per 5 menit, global untuk semua dossier. Job diantrekan dan dikirim satu per satu; N dossier butuh sekitar N x 5 menit. Respons submit memuat estimated_submit_at; GET /v1/worker memuat next_submit_allowed_at dan pending_jobs. Jangan mengulang-ulang submit: job aktif yang sama tidak digandakan.
 - Pengiriman memakai sink yang dikonfigurasi server. Bawaan "dry-run": TIDAK mengirim ke mana pun, hanya menandai submission.state="dry_run". Cek GET /v1/worker untuk sink aktif.

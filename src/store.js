@@ -35,7 +35,8 @@ async function writeFileSafe(file, data) {
  * `dir` biasanya volume bucket HF yang di-mount (mis. /data).
  */
 export class Store {
-  constructor(dir, { fallbackDir = path.join(os.tmpdir(), "dossier-data") } = {}) {
+  constructor(dir, { fallbackDir = path.join(os.tmpdir(), "dossier-data"), now = () => new Date() } = {}) {
+    this._now = now; // dapat diganti pada tes agar urutan revisi deterministik
     this.requestedDir = path.resolve(dir);
     this.fallbackDir = fallbackDir;
     this.dir = this.requestedDir;
@@ -118,7 +119,7 @@ export class Store {
   /** Simpan satu revisi baru. `meta` dilengkapi rev, created_at, bytes, sha256. */
   saveDossier({ submission_id, pdf, payload, claimsText, meta }) {
     return this._lock(async () => {
-      const now = new Date();
+      const now = this._now();
       const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
       const rev = `${stamp}-${randomBytes(2).toString("hex")}`;
       const dir = this._dossierDir(submission_id, rev);
@@ -172,8 +173,12 @@ export class Store {
     });
   }
 
-  /** Daftar dossier (revisi terbaru tiap submission), terbaru dulu. */
-  async listDossiers({ limit = 50 } = {}) {
+  /**
+   * Semua dossier (revisi terbaru tiap submission), diurutkan dari yang TERTUA, dengan nomor urut `no`
+   * (1 = tertua). Urutan memakai revisi PERTAMA tiap submission, jadi membuat revisi baru dari submission
+   * yang sama tidak memindahkan nomornya. Menghapus dossier menggeser nomor di atasnya.
+   */
+  async listDossiers() {
     let ids = [];
     try {
       ids = (await readdir(path.join(this.dir, "dossiers"))).filter((i) => ID_RE.test(i));
@@ -184,10 +189,10 @@ export class Store {
     for (const id of ids) {
       const revs = await this.listRevs(id);
       const meta = revs.length ? await this.getMeta(id, revs.at(-1)) : null;
-      if (meta) rows.push({ ...meta, revisions: revs.length });
+      if (meta) rows.push({ ...meta, revisions: revs.length, first_rev: revs[0] });
     }
-    rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    return rows.slice(0, limit);
+    rows.sort((a, b) => a.first_rev.localeCompare(b.first_rev) || a.submission_id.localeCompare(b.submission_id));
+    return rows.map((r, i) => ({ ...r, no: i + 1 }));
   }
 
   /** Hapus satu revisi, atau semua revisi bila `rev` kosong. Mengembalikan jumlah revisi terhapus. */
