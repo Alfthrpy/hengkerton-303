@@ -17,7 +17,8 @@ npm test
 
 Image Docker (`Dockerfile`, port 7860) dipakai untuk HF Spaces. Deploy otomatis lewat `.github/workflows/deploy-hf.yml`
 saat push ke `main`: butuh secret GitHub `HF_TOKEN` (token tulis HF) dan `DOSSIER_API_KEY` (diset sebagai secret `API_KEY` di Space).
-Dokumentasi API: [`docs/API.md`](docs/API.md).
+Dokumentasi API: [`docs/API.md`](docs/API.md). Penyimpanan PDF (Storage Bucket HF), worker, dan pengiriman terjadwal dijelaskan di bagian
+"Penyimpanan, worker, dan pengiriman" di dokumen itu. Tujuan pengiriman belum ada: bawaannya `dry-run` (tidak mengirim keluar).
 
 Memutar API key: ubah secret `DOSSIER_API_KEY` di GitHub, lalu jalankan ulang workflow (Actions → Run workflow). Secret hanya dibaca saat job dimulai,
 menambah/mengubahnya tidak memicu deploy otomatis.

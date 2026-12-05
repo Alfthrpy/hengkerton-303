@@ -23,6 +23,13 @@ Bila server dijalankan dengan `API_KEY`, kirim header `Authorization: Bearer <AP
 | POST | `/v1/claims.json` | `claims.json` yang nomor halamannya cocok dengan PDF dari payload yang sama |
 | POST | `/v1/dossier` | `{ submission_id, pages, claims, pdf_base64 }` — PDF dan claims dari satu render |
 | POST | `/v1/dossier.html` | HTML mentah (debug layout) |
+| POST | `/v1/dossiers` | render **dan simpan**; respons = metadata + `links` (bukan PDF). `?submit=true` = sekalian antrekan pengiriman |
+| GET | `/v1/dossiers` · `/v1/dossiers/{id}` | daftar / detail dossier tersimpan (`?rev=` memilih revisi, bawaan terbaru) |
+| GET | `/v1/dossiers/{id}/pdf` · `/claims.json` · `/payload.json` | unduh berkas tersimpan (`X-Sha256`, `X-Rev`) |
+| DELETE | `/v1/dossiers/{id}` | hapus satu revisi (`?rev=`) atau semua; **permanen** |
+| POST | `/v1/dossiers/{id}/submit` | antrekan pengiriman; `?run_at=<ISO-8601+offset>` = dijadwalkan |
+| GET / DELETE | `/v1/jobs`, `/v1/jobs/{id}` | daftar/detail job; DELETE membatalkan job `pending` |
+| GET | `/v1/storage` · `/v1/worker` | status penyimpanan (awet atau sementara) · status worker dan sink |
 | GET | `/v1/schema.json` | JSON Schema payload (dibuat dari validator yang sama) |
 | GET | `/healthz` | `{ "ok": true }` |
 | GET | `/llms.txt` | panduan ringkas untuk agent (plain text) |
@@ -139,6 +146,55 @@ Semua teks mendukung satu markup: `` `kode` `` → monospace. HTML selalu di-esc
 `image` = data URI `data:image/png;base64,...` (png/jpeg/webp). URL tidak diambil server. Tinggi maksimum 150 mm,
 proporsi dijaga.
 
+## Penyimpanan, worker, dan pengiriman
+
+Endpoint render biasa (`/v1/dossier*`) **tidak menyimpan apa pun**. Untuk menyimpan, pakai `POST /v1/dossiers`.
+Tiap pemanggilan membuat **revisi baru** (`rev`, mis. `20261205T134500Z-ab12`); revisi lama tidak ditimpa.
+
+Tata letak di `DATA_DIR`:
+
+```
+dossiers/<submission_id>/<rev>/{dossier.pdf, payload.json, claims.json, meta.json}
+jobs/<job_id>.json
+```
+
+### Penyimpanan awet di HF Space (Storage Bucket)
+
+Disk Space bersifat sementara (hilang saat restart/redeploy). Supaya awet, mount **Storage Bucket** HF sebagai volume:
+
+1. Settings Space → **Storage Buckets** → buat bucket baru (**private**, karena isi dossier sensitif) atau pilih yang ada.
+2. Mount path `/data`, mode **read-write** (bawaan; `DATA_DIR` di image memang `/data`).
+3. Restart Space, lalu cek `GET /v1/storage`: `durable: true` berarti volume ter-mount dan bisa ditulis.
+
+Bila mount ada tapi tidak bisa ditulis oleh proses aplikasi (ada laporan mount tampil sebagai `nobody:nogroup`), server **tidak crash**:
+ia turun ke disk sementara dan `GET /v1/storage` menampilkan `fell_back_to_temp: true` beserta peringatan.
+`durable` adalah heuristik (apakah `DATA_DIR` berada di perangkat berbeda dari induknya), bukan jaminan.
+
+### Worker dan pengiriman
+
+`POST /v1/dossiers/{id}/submit` membuat **job**. Worker (satu loop di proses yang sama, tiap `WORKER_INTERVAL_SECONDS`)
+mengambil job yang jatuh tempo dan mengirimnya lewat **sink**. `?run_at=` menjadwalkan pengiriman di masa depan.
+Status job: `pending → running → done | failed` (`cancelled` bila dibatalkan). Gagal sementara (timeout, 5xx, 408, 429)
+diulang dengan backoff 30 dtk, 1 mnt, 2 mnt, ... (maks 1 jam), sampai `SUBMIT_MAX_ATTEMPTS`; 4xx lain dan redirect langsung `failed`.
+Job yang tertinggal `running` saat crash dikembalikan ke `pending` ketika server naik.
+
+**Tujuan pengiriman belum ada**, jadi sink bawaannya `dry-run`: tidak mengirim apa pun keluar, hanya menandai
+`submission.state = "dry_run"`. Sink `webhook` sudah disiapkan sebagai adaptor generik:
+`POST` multipart (`meta`, `claims`, `dossier`) ke `SUBMIT_URL` dengan `Authorization: Bearer <SUBMIT_TOKEN>` dan
+`Idempotency-Key: <submission_id>:<rev>`. Bila tujuan nyata punya format lain, tambahkan sink baru di `src/sinks.js`.
+
+| Env | Bawaan | Fungsi |
+|---|---|---|
+| `DATA_DIR` | `./data` (image: `/data`) | lokasi penyimpanan |
+| `WORKER_ENABLED` | `true` | `false` = worker tidak berjalan |
+| `WORKER_INTERVAL_SECONDS` | `30` | selang pengecekan job |
+| `AUTO_SUBMIT` | `false` | `true` = tiap `POST /v1/dossiers` otomatis mengantrekan pengiriman |
+| `SUBMIT_SINK` | `dry-run` | `dry-run` atau `webhook` |
+| `SUBMIT_URL`, `SUBMIT_TOKEN` | – | untuk sink `webhook` (URL harus `https`; token opsional) |
+| `SUBMIT_MAX_ATTEMPTS` | `5` | maksimum percobaan per job |
+
+Salah konfigurasi sink tidak membuat server gagal start: ia memakai `dry-run` dan melaporkan alasannya di `GET /v1/worker` (`sink_error`).
+
 ## Error
 
 Semua error berbentuk `{ "error", "code", "hint", "issues"? }`; `hint` berisi langkah perbaikan, `issues[]` (hanya
@@ -149,6 +205,9 @@ untuk `400`) berisi `path` field yang salah dan `message`.
 | 400 | `invalid_payload` | payload tidak valid / ada field tak dikenal, mis. `{"path":"claims.0.evidence_ref","message":"tidak ada section/screenshot dengan id 'nope'"}` |
 | 400 | `invalid_json` | body bukan JSON valid |
 | 401 | `unauthorized` | `API_KEY` salah/kosong |
+| 400 | `invalid_id`, `invalid_rev`, `invalid_run_at`, `invalid_state` | parameter path/query salah format |
+| 404 | `not_found` | dossier/job/rute tidak ada |
+| 409 | `job_not_cancellable` | job bukan `pending` |
 | 413 | `payload_too_large` | body > 25 MB |
 | 422 | `unknown_item_code` | `item_code` tak dikenal dan `points` tidak diisi |
 | 500 | `render_failed` | render gagal; coba lagi |

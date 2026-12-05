@@ -22,6 +22,13 @@ JSON Schema payload: ${base}/v1/schema.json (dengan deskripsi tiap field)
 4. POST /v1/dossier -> {"pages", "claims", "pdf_base64"}. PDF dan claims berasal dari satu render yang sama. Alternatif: POST /v1/dossier.pdf (biner PDF, header X-Pages) atau POST /v1/claims.json.
 5. Kirim PDF dan claims.json hasil server. Jangan menghitung atau mengisi evidence_page sendiri.
 
+## Menyimpan dan mengirim (opsional)
+- POST /v1/dossiers -> render + SIMPAN sebagai revisi baru; respons berisi metadata dan links (pdf, claims, payload, submit). Tambahkan ?submit=true untuk langsung mengantrekan pengiriman.
+- GET /v1/dossiers, GET /v1/dossiers/{id}[?rev=], GET /v1/dossiers/{id}/pdf, DELETE /v1/dossiers/{id}[?rev=] (permanen).
+- POST /v1/dossiers/{id}/submit[?rev=&run_at=ISO8601+offset] -> antrekan pengiriman, opsional terjadwal. GET /v1/jobs, GET /v1/jobs/{id}, DELETE /v1/jobs/{id} (batalkan yang pending).
+- Pengiriman memakai sink yang dikonfigurasi server. Bawaan "dry-run": TIDAK mengirim ke mana pun, hanya menandai submission.state="dry_run". Cek GET /v1/worker untuk sink aktif.
+- Cek GET /v1/storage sebelum mengandalkan data tersimpan: durable=false berarti data hilang saat server restart.
+
 ## Aturan payload (penyebab 400 paling sering)
 - Strict: field yang tidak dikenal DITOLAK. Periksa ejaan; gunakan evidence_ref (bukan evidence_page).
 - Setiap claims[].evidence_ref harus sama dengan id sebuah section atau screenshot di payload yang sama.

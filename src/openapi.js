@@ -70,6 +70,7 @@ export function buildOpenApi({ authRequired }) {
         },
       }),
       "/v1/dossier.html": post("renderDossierHtml", "HTML mentah (debug layout)", "", { content: { "text/html": { schema: { type: "string" } } } }),
+      ...storedPaths(errors, body),
       "/v1/schema.json": {
         get: { operationId: "getPayloadSchema", summary: "JSON Schema payload (dengan deskripsi tiap field)", responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" } } } } } },
       },
@@ -82,7 +83,7 @@ export function buildOpenApi({ authRequired }) {
           type: "object",
           properties: {
             error: { type: "string" },
-            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed"] },
+            code: { type: "string", enum: ["unauthorized", "invalid_json", "invalid_payload", "unknown_item_code", "payload_too_large", "bad_request", "render_failed", "invalid_id", "invalid_rev", "invalid_run_at", "invalid_state", "not_found", "job_not_cancellable"] },
             hint: { type: "string", description: "Langkah perbaikan" },
           },
         },
@@ -100,10 +101,87 @@ export function buildOpenApi({ authRequired }) {
   };
 }
 
+const idParam = { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^[A-Z0-9-]{1,40}$" }, description: "submission_id, mis. SUB-000123" };
+const revParam = { name: "rev", in: "query", required: false, schema: { type: "string", pattern: "^\\d{8}T\\d{6}Z-[a-f0-9]{4}$" }, description: "Revisi; kosong = terbaru" };
+const jobParam = { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^job_[a-f0-9]{12}$" } };
+const json = (schema = { type: "object" }) => ({ "application/json": { schema } });
+
+/** Endpoint dossier tersimpan, job pengiriman, dan status. */
+function storedPaths(errors, body) {
+  const err = (...codes) => Object.fromEntries(codes.map((c) => [c, errors[c] ?? { description: c === 404 ? "Tidak ditemukan" : String(c), content: json({ $ref: "#/components/schemas/Error" }) }]));
+  const notFound = { 404: { description: "Tidak ditemukan", content: json({ $ref: "#/components/schemas/Error" }) } };
+  return {
+    "/v1/dossiers": {
+      post: {
+        operationId: "createStoredDossier",
+        summary: "Render dan SIMPAN dossier (mengembalikan metadata, bukan PDF)",
+        description:
+          "Menyimpan PDF, payload, dan claims.json sebagai revisi baru di penyimpanan. Unduh lewat `links.pdf`. " +
+          "`?submit=true` sekaligus mengantrekan pengiriman. Penyimpanan awet hanya bila Storage Bucket di-mount (lihat `getStorageStatus`).",
+        parameters: [{ name: "submit", in: "query", schema: { type: "boolean" }, description: "Antrekan pengiriman setelah tersimpan" }],
+        requestBody: body,
+        responses: { 201: { description: "Tersimpan", content: json() }, ...err(400, 401, 422) },
+      },
+      get: {
+        operationId: "listStoredDossiers",
+        summary: "Daftar dossier tersimpan (revisi terbaru tiap submission)",
+        parameters: [{ name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } }],
+        responses: { 200: { description: "OK", content: json() }, ...err(401) },
+      },
+    },
+    "/v1/dossiers/{id}": {
+      get: { operationId: "getStoredDossier", summary: "Metadata dossier + daftar revisi + tautan", parameters: [idParam, revParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
+      delete: { operationId: "deleteStoredDossier", summary: "Hapus satu revisi (`rev`) atau semua revisi", description: "Tidak bisa dibatalkan.", parameters: [idParam, revParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/{id}/pdf": {
+      get: { operationId: "downloadStoredPdf", summary: "Unduh PDF tersimpan", description: "Header `X-Sha256` dan `X-Rev` menyertai respons.", parameters: [idParam, revParam], responses: { 200: { description: "PDF", content: { "application/pdf": { schema: { type: "string", format: "binary" } } } }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/{id}/claims.json": {
+      get: { operationId: "getStoredClaims", summary: "claims.json tersimpan", parameters: [idParam, revParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/{id}/payload.json": {
+      get: { operationId: "getStoredPayload", summary: "Payload asli yang dikirim saat dibuat (bisa besar bila memuat gambar)", parameters: [idParam, revParam], responses: { 200: { description: "OK", content: json() }, ...err(400, 401), ...notFound } },
+    },
+    "/v1/dossiers/{id}/submit": {
+      post: {
+        operationId: "submitStoredDossier",
+        summary: "Antrekan pengiriman ke tujuan (opsional dijadwalkan)",
+        description:
+          "Worker mengirim lewat sink yang dikonfigurasi (bawaan `dry-run`: tidak mengirim keluar). Gagal sementara diulang dengan backoff. " +
+          "Job aktif yang sama tidak digandakan (200, `deduped: true`).",
+        parameters: [idParam, revParam, { name: "run_at", in: "query", schema: { type: "string", format: "date-time" }, description: "ISO-8601 dengan offset; kosong = secepatnya" }],
+        responses: { 202: { description: "Diantrekan", content: json() }, 200: { description: "Sudah ada job aktif", content: json() }, ...err(400, 401), ...notFound },
+      },
+    },
+    "/v1/jobs": {
+      get: { operationId: "listJobs", summary: "Daftar job pengiriman", parameters: [{ name: "state", in: "query", schema: { type: "string", enum: ["pending", "running", "done", "failed", "cancelled"] } }, { name: "limit", in: "query", schema: { type: "integer" } }], responses: { 200: { description: "OK", content: json() }, ...err(400, 401) } },
+    },
+    "/v1/jobs/{id}": {
+      get: { operationId: "getJob", summary: "Detail job", parameters: [jobParam], responses: { 200: { description: "OK", content: json() }, ...err(401), ...notFound } },
+      delete: { operationId: "cancelJob", summary: "Batalkan job yang masih pending (mis. pengiriman terjadwal)", parameters: [jobParam], responses: { 200: { description: "Dibatalkan", content: json() }, 409: { description: "Bukan pending", content: json({ $ref: "#/components/schemas/Error" }) }, ...err(401), ...notFound } },
+    },
+    "/v1/storage": {
+      get: { operationId: "getStorageStatus", summary: "Status penyimpanan: apakah awet (volume ter-mount) atau sementara", description: "Periksa `durable` dan `warning` sebelum mengandalkan data tersimpan.", responses: { 200: { description: "OK", content: json() }, ...err(401) } },
+    },
+    "/v1/worker": {
+      get: { operationId: "getWorkerStatus", summary: "Status worker pengiriman dan sink aktif", responses: { 200: { description: "OK", content: json() }, ...err(401) } },
+    },
+  };
+}
+
 export const SWAGGER_HTML = `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><title>Dossier PDF API</title>
+<link rel="alternate" type="application/json" href="openapi.json" title="OpenAPI 3.1">
+<link rel="alternate" type="text/plain" href="llms.txt" title="Panduan agent">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"></head>
-<body><div id="ui"></div>
+<body>
+<!-- Teks biasa untuk agent/crawler yang tidak menjalankan JavaScript: UI di bawah baru muncul setelah JS jalan. -->
+<noscript><h1>Dossier PDF API</h1>
+<p>Halaman ini adalah UI interaktif dan membutuhkan JavaScript. Untuk agent dan program, baca:</p>
+<ul><li><a href="llms.txt">/llms.txt</a>: panduan ringkas + alur kerja + contoh payload (plain text)</li>
+<li><a href="openapi.json">/openapi.json</a>: spesifikasi OpenAPI 3.1 lengkap</li>
+<li><a href="docs">/docs</a>: dokumentasi (markdown)</li></ul></noscript>
+<div id="ui"></div>
 <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
 <script>SwaggerUIBundle({ url: "openapi.json", dom_id: "#ui", persistAuthorization: true });</script>
 </body></html>`;

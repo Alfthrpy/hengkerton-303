@@ -5,6 +5,10 @@ import { readFileSync } from "node:fs";
 import { dossierSchema } from "./schema.js";
 import { ScoringError, DEFAULT_CATALOG, scoreClaims } from "./scoring.js";
 import { buildLlmsTxt } from "./llms.js";
+import { Store, ID_RE, REV_RE, JOB_ID_RE } from "./store.js";
+import { createQueue } from "./queue.js";
+import { createSink } from "./sinks.js";
+import { createWorker } from "./worker.js";
 import { renderDossier, closeBrowser } from "./render.js";
 import { buildOpenApi, SWAGGER_HTML } from "./openapi.js";
 
@@ -24,9 +28,47 @@ function fail(reply, status, code, error, hint, extra = {}) {
 const baseUrl = (req) =>
   `${req.headers["x-forwarded-proto"] ?? "http"}://${req.headers["x-forwarded-host"] ?? req.headers.host}`;
 
-export function buildServer() {
+/**
+ * @param opts.dataDir           lokasi penyimpanan (bawaan: env DATA_DIR, atau ./data)
+ * @param opts.sink              sink pengiriman (bawaan: dari env SUBMIT_SINK)
+ * @param opts.workerIntervalMs  0 = worker tidak berjalan otomatis (untuk tes)
+ */
+export function buildServer(opts = {}) {
   // Sengaja tidak mencatat body request: dossier memuat data temuan.
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: BODY_LIMIT });
+
+  // ---- penyimpanan, antrean, worker ----
+  const store = new Store(opts.dataDir ?? process.env.DATA_DIR ?? "./data");
+  const queue = createQueue(store, { maxAttempts: Number(process.env.SUBMIT_MAX_ATTEMPTS ?? 5) });
+  const autoSubmit = process.env.AUTO_SUBMIT === "true";
+  let sink;
+  let sinkError = null;
+  try {
+    sink = opts.sink ?? createSink(process.env);
+  } catch (err) {
+    // Salah konfigurasi tidak boleh membuat Space crash-loop: turun ke dry-run dan laporkan di /v1/worker.
+    sinkError = err.message;
+    app.log.error({ err: { message: err.message } }, "konfigurasi sink salah; memakai dry-run");
+    sink = createSink({});
+  }
+  const workerOff = process.env.WORKER_ENABLED === "false";
+  const worker = createWorker({
+    store,
+    queue,
+    getSink: () => sink,
+    intervalMs: opts.workerIntervalMs ?? (workerOff ? 0 : Number(process.env.WORKER_INTERVAL_SECONDS ?? 30) * 1000),
+    log: app.log,
+  });
+  app.decorate("store", store);
+  app.decorate("queue", queue);
+  app.decorate("worker", worker);
+
+  app.addHook("onReady", async () => {
+    const info = await store.init();
+    if (info.warning) app.log.warn(info.warning);
+    await worker.start();
+  });
+  app.addHook("onClose", async () => worker.stop());
 
   app.addHook("onRequest", async (req, reply) => {
     if (!API_KEY || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
@@ -54,6 +96,14 @@ export function buildServer() {
       "POST /v1/claims.json",
       "POST /v1/dossier.html",
       "GET /v1/schema.json",
+      "POST /v1/dossiers (render + simpan)",
+      "GET /v1/dossiers",
+      "GET /v1/dossiers/{id}",
+      "GET /v1/dossiers/{id}/pdf",
+      "POST /v1/dossiers/{id}/submit",
+      "GET /v1/jobs",
+      "GET /v1/storage",
+      "GET /v1/worker",
     ],
   }));
 
@@ -165,6 +215,166 @@ export function buildServer() {
     if (!r) return;
     return reply.header("content-type", "text/html; charset=utf-8").send(r.html);
   });
+
+
+  // ======================= dossier tersimpan, job, status =======================
+
+  const badId = (reply) => fail(reply, 400, "invalid_id", "submission_id tidak valid", "Format: huruf besar, angka, '-' (mis. SUB-000123).");
+  const badRev = (reply) => fail(reply, 400, "invalid_rev", "rev tidak valid", "Ambil nilai rev dari GET /v1/dossiers/{id}.");
+  const notFound = (reply, what) =>
+    fail(reply, 404, "not_found", `${what} tidak ditemukan`, "Lihat GET /v1/dossiers (dossier) atau GET /v1/jobs (job).");
+  const limitOf = (q) => Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+
+  const summary = (m) => ({
+    submission_id: m.submission_id,
+    rev: m.rev,
+    created_at: m.created_at,
+    seed_domain: m.seed_domain,
+    team: m.team,
+    pages: m.pages,
+    bytes: m.bytes,
+    sha256: m.sha256,
+    total_points: m.total_points,
+    capped_points: m.capped_points,
+    submission: m.submission,
+    ...(m.revisions ? { revisions: m.revisions } : {}),
+  });
+  const links = (m) => ({
+    self: `/v1/dossiers/${m.submission_id}?rev=${m.rev}`,
+    pdf: `/v1/dossiers/${m.submission_id}/pdf?rev=${m.rev}`,
+    claims: `/v1/dossiers/${m.submission_id}/claims.json?rev=${m.rev}`,
+    payload: `/v1/dossiers/${m.submission_id}/payload.json?rev=${m.rev}`,
+    submit: `/v1/dossiers/${m.submission_id}/submit?rev=${m.rev}`,
+  });
+
+  // Render + SIMPAN. Mengembalikan metadata (bukan PDF); unduh lewat links.pdf.
+  app.post("/v1/dossiers", async (req, reply) => {
+    const r = await render(req, reply);
+    if (!r) return;
+    const scored = scoreClaims(r.doc.claims, r.doc.scoring);
+    let meta = await store.saveDossier({
+      submission_id: r.doc.submission_id,
+      pdf: Buffer.from(r.pdf),
+      payload: JSON.stringify(req.body),
+      claimsText: r.claimsText + "\n",
+      meta: {
+        seed_domain: r.doc.seed_domain,
+        team: r.doc.team.name,
+        category_code: r.doc.category.code,
+        pages: r.pages,
+        total_points: scored.total,
+        capped_points: scored.capped,
+        claims: r.claims.claims,
+      },
+    });
+    let job = null;
+    if (req.query.submit === "true" || autoSubmit) {
+      job = (await queue.enqueue({ submission_id: meta.submission_id, rev: meta.rev })).job;
+      meta = await store.updateMeta(meta.submission_id, meta.rev, { submission: { state: "queued", job_id: job.id } });
+    }
+    return reply.code(201).send({ ...summary(meta), claims: meta.claims, job, links: links(meta) });
+  });
+
+  app.get("/v1/dossiers", async (req) => {
+    const rows = await store.listDossiers({ limit: limitOf(req.query) });
+    return { count: rows.length, items: rows.map(summary) };
+  });
+
+  app.get("/v1/dossiers/:id", async (req, reply) => {
+    const { id } = req.params;
+    if (!ID_RE.test(id)) return badId(reply);
+    if (req.query.rev !== undefined && !REV_RE.test(req.query.rev)) return badRev(reply);
+    const meta = await store.getMeta(id, req.query.rev);
+    if (!meta) return notFound(reply, "dossier");
+    return { ...summary(meta), claims: meta.claims, revisions: await store.listRevs(id), links: links(meta) };
+  });
+
+  const fileRoute = (route, name, type, disposition) =>
+    app.get(`/v1/dossiers/:id/${route}`, async (req, reply) => {
+      const { id } = req.params;
+      if (!ID_RE.test(id)) return badId(reply);
+      if (req.query.rev !== undefined && !REV_RE.test(req.query.rev)) return badRev(reply);
+      const meta = await store.getMeta(id, req.query.rev);
+      if (!meta) return notFound(reply, "dossier");
+      const data = await store.readFile(id, meta.rev, name);
+      if (!data) return notFound(reply, `berkas ${name}`);
+      return reply
+        .header("content-type", type)
+        .header("content-disposition", `${disposition}; filename="${id}-${name}"`)
+        .header("x-rev", meta.rev)
+        .header("x-sha256", meta.sha256)
+        .header("cache-control", "private, no-store")
+        .send(data);
+    });
+  fileRoute("pdf", "dossier.pdf", "application/pdf", "inline");
+  fileRoute("claims.json", "claims.json", "application/json", "inline");
+  fileRoute("payload.json", "payload.json", "application/json", "attachment");
+
+  app.delete("/v1/dossiers/:id", async (req, reply) => {
+    const { id } = req.params;
+    if (!ID_RE.test(id)) return badId(reply);
+    if (req.query.rev !== undefined && !REV_RE.test(req.query.rev)) return badRev(reply);
+    const deleted = await store.deleteDossier(id, req.query.rev);
+    if (!deleted) return notFound(reply, "dossier");
+    return { deleted_revisions: deleted };
+  });
+
+  // Antrean pengiriman. `run_at` (ISO-8601 dengan offset) = jadwalkan; kosong = secepatnya.
+  app.post("/v1/dossiers/:id/submit", async (req, reply) => {
+    const { id } = req.params;
+    if (!ID_RE.test(id)) return badId(reply);
+    if (req.query.rev !== undefined && !REV_RE.test(req.query.rev)) return badRev(reply);
+    let runAt;
+    if (req.query.run_at !== undefined) {
+      const ok = z.iso.datetime({ offset: true }).safeParse(req.query.run_at);
+      if (!ok.success) {
+        return fail(reply, 400, "invalid_run_at", "run_at bukan ISO-8601 dengan offset", "Contoh: 2026-12-06T09:00:00+07:00");
+      }
+      runAt = Date.parse(req.query.run_at);
+    }
+    const meta = await store.getMeta(id, req.query.rev);
+    if (!meta) return notFound(reply, "dossier");
+    const { job, deduped } = await queue.enqueue({ submission_id: id, rev: meta.rev, runAt });
+    if (!deduped) await store.updateMeta(id, meta.rev, { submission: { state: "queued", job_id: job.id } });
+    return reply.code(deduped ? 200 : 202).send({ job, deduped, sink: sink.name });
+  });
+
+  app.get("/v1/jobs", async (req, reply) => {
+    const states = ["pending", "running", "done", "failed", "cancelled"];
+    if (req.query.state !== undefined && !states.includes(req.query.state)) {
+      return fail(reply, 400, "invalid_state", "state tidak dikenal", `Pilihan: ${states.join(", ")}`);
+    }
+    const items = await store.listJobs({ state: req.query.state, limit: limitOf(req.query) });
+    return { count: items.length, items };
+  });
+
+  app.get("/v1/jobs/:id", async (req, reply) => {
+    if (!JOB_ID_RE.test(req.params.id)) return notFound(reply, "job");
+    return (await store.getJob(req.params.id)) ?? notFound(reply, "job");
+  });
+
+  // Batalkan job yang belum jalan (mis. pengiriman terjadwal).
+  app.delete("/v1/jobs/:id", async (req, reply) => {
+    if (!JOB_ID_RE.test(req.params.id)) return notFound(reply, "job");
+    const { job, conflict } = await queue.cancel(req.params.id);
+    if (!job) return notFound(reply, "job");
+    if (conflict) return fail(reply, 409, "job_not_cancellable", `job berstatus ${job.state}`, "Hanya job berstatus pending yang bisa dibatalkan.");
+    return job;
+  });
+
+  app.get("/v1/storage", async () => store.info());
+
+  app.get("/v1/worker", async () => ({
+    ...worker.status(),
+    sink: sink.name,
+    sink_error: sinkError,
+    auto_submit: autoSubmit,
+    max_attempts: queue.maxAttempts,
+  }));
+
+  app.setNotFoundHandler((req, reply) =>
+    fail(reply, 404, "not_found", `rute ${req.method} ${req.url.split("?")[0]} tidak ada`, "Lihat GET /llms.txt atau GET /openapi.json."),
+  );
 
   app.setErrorHandler((err, req, reply) => {
     if (err.statusCode === 413) {
