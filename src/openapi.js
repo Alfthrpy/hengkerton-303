@@ -148,6 +148,7 @@ function storedPaths(errors, body) {
         summary: "Antrekan pengiriman ke tujuan (opsional dijadwalkan)",
         description:
           "Worker mengirim lewat sink yang dikonfigurasi (bawaan `dry-run`: tidak mengirim keluar). Gagal sementara diulang dengan backoff. " +
+          "**Batas laju tujuan: 1 submission per 5 menit, global**; job lain menunggu giliran. Lihat `estimated_submit_at` pada respons. " +
           "Job aktif yang sama tidak digandakan (200, `deduped: true`).",
         parameters: [idParam, revParam, { name: "run_at", in: "query", schema: { type: "string", format: "date-time" }, description: "ISO-8601 dengan offset; kosong = secepatnya" }],
         responses: { 202: { description: "Diantrekan", content: json() }, 200: { description: "Sudah ada job aktif", content: json() }, ...err(400, 401), ...notFound },
@@ -164,7 +165,7 @@ function storedPaths(errors, body) {
       get: { operationId: "getStorageStatus", summary: "Status penyimpanan: apakah awet (volume ter-mount) atau sementara", description: "Periksa `durable` dan `warning` sebelum mengandalkan data tersimpan.", responses: { 200: { description: "OK", content: json() }, ...err(401) } },
     },
     "/v1/worker": {
-      get: { operationId: "getWorkerStatus", summary: "Status worker pengiriman dan sink aktif", responses: { 200: { description: "OK", content: json() }, ...err(401) } },
+      get: { operationId: "getWorkerStatus", summary: "Status worker, sink aktif, dan batas laju (next_submit_allowed_at, pending_jobs)", responses: { 200: { description: "OK", content: json() }, ...err(401) } },
     },
   };
 }

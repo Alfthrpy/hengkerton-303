@@ -6,11 +6,23 @@
  */
 
 export class SinkError extends Error {
-  constructor(message, { retryable = true } = {}) {
+  constructor(message, { retryable = true, retryAfterMs = null } = {}) {
     super(message);
     this.name = "SinkError";
     this.retryable = retryable;
+    this.retryAfterMs = retryAfterMs; // dari header Retry-After bila ada
   }
+}
+
+const MAX_RETRY_AFTER_MS = 3_600_000;
+
+/** Retry-After: detik, atau tanggal HTTP. null bila tidak ada/tidak valid; dibatasi 1 jam. */
+export function parseRetryAfter(value, nowMs = Date.now()) {
+  if (!value) return null;
+  const secs = Number(value);
+  const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(value) - nowMs;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
 const RESPONSE_EXCERPT = 300;
@@ -75,7 +87,10 @@ export function createSink(env = process.env) {
           throw new SinkError(`tujuan mengalihkan (${res.status}); redirect tidak diikuti`, { retryable: false });
         }
         const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
-        throw new SinkError(`tujuan menolak: HTTP ${res.status} ${excerpt}`.trim(), { retryable });
+        throw new SinkError(`tujuan menolak: HTTP ${res.status} ${excerpt}`.trim(), {
+          retryable,
+          retryAfterMs: parseRetryAfter(res.headers.get("retry-after")),
+        });
       },
     };
   }

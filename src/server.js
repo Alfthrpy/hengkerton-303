@@ -9,6 +9,7 @@ import { Store, ID_RE, REV_RE, JOB_ID_RE } from "./store.js";
 import { createQueue } from "./queue.js";
 import { createSink } from "./sinks.js";
 import { createWorker } from "./worker.js";
+import { createThrottle } from "./throttle.js";
 import { renderDossier, closeBrowser } from "./render.js";
 import { buildOpenApi, SWAGGER_HTML } from "./openapi.js";
 
@@ -32,6 +33,7 @@ const baseUrl = (req) =>
  * @param opts.dataDir           lokasi penyimpanan (bawaan: env DATA_DIR, atau ./data)
  * @param opts.sink              sink pengiriman (bawaan: dari env SUBMIT_SINK)
  * @param opts.workerIntervalMs  0 = worker tidak berjalan otomatis (untuk tes)
+ * @param opts.minIntervalMs     jarak minimum antar-submission (bawaan: env SUBMIT_MIN_INTERVAL_SECONDS, 300 = 5 menit)
  */
 export function buildServer(opts = {}) {
   // Sengaja tidak mencatat body request: dossier memuat data temuan.
@@ -52,9 +54,13 @@ export function buildServer(opts = {}) {
     sink = createSink({});
   }
   const workerOff = process.env.WORKER_ENABLED === "false";
+  // Tujuan membatasi 1 submission per 5 menit (global, semua dossier). Jangan dikecilkan tanpa konfirmasi pemilik tujuan.
+  const minIntervalMs = opts.minIntervalMs ?? Number(process.env.SUBMIT_MIN_INTERVAL_SECONDS ?? 300) * 1000;
+  const throttle = createThrottle(store, { minIntervalMs });
   const worker = createWorker({
     store,
     queue,
+    throttle,
     getSink: () => sink,
     intervalMs: opts.workerIntervalMs ?? (workerOff ? 0 : Number(process.env.WORKER_INTERVAL_SECONDS ?? 30) * 1000),
     log: app.log,
@@ -62,6 +68,16 @@ export function buildServer(opts = {}) {
   app.decorate("store", store);
   app.decorate("queue", queue);
   app.decorate("worker", worker);
+  app.decorate("throttle", throttle);
+
+  /** Perkiraan waktu job ini terkirim: setelah jendela laju berikutnya + job lain yang antre lebih dulu. */
+  async function estimateSubmitAt(job) {
+    const gate = await throttle.check();
+    const ahead = (await store.listJobs({ state: "pending", limit: 1000 })).filter(
+      (j) => j.id !== job.id && j.run_at <= job.run_at,
+    ).length;
+    return new Date(Math.max(Date.parse(job.run_at), gate.nextAt) + ahead * minIntervalMs).toISOString();
+  }
 
   app.addHook("onReady", async () => {
     const info = await store.init();
@@ -336,7 +352,14 @@ export function buildServer(opts = {}) {
     if (!meta) return notFound(reply, "dossier");
     const { job, deduped } = await queue.enqueue({ submission_id: id, rev: meta.rev, runAt });
     if (!deduped) await store.updateMeta(id, meta.rev, { submission: { state: "queued", job_id: job.id } });
-    return reply.code(deduped ? 200 : 202).send({ job, deduped, sink: sink.name });
+    return reply.code(deduped ? 200 : 202).send({
+      job,
+      deduped,
+      sink: sink.name,
+      min_interval_seconds: minIntervalMs / 1000,
+      estimated_submit_at: await estimateSubmitAt(job),
+      note: "Perkiraan: pengiriman dibatasi 1 per interval untuk SEMUA dossier; kegagalan dan retry bisa menggeser waktunya.",
+    });
   });
 
   app.get("/v1/jobs", async (req, reply) => {
@@ -364,13 +387,24 @@ export function buildServer(opts = {}) {
 
   app.get("/v1/storage", async () => store.info());
 
-  app.get("/v1/worker", async () => ({
-    ...worker.status(),
-    sink: sink.name,
-    sink_error: sinkError,
-    auto_submit: autoSubmit,
-    max_attempts: queue.maxAttempts,
-  }));
+  app.get("/v1/worker", async () => {
+    const gate = await throttle.check();
+    const jobs = await store.listJobs({ limit: 1000 });
+    return {
+      ...worker.status(),
+      sink: sink.name,
+      sink_error: sinkError,
+      auto_submit: autoSubmit,
+      max_attempts: queue.maxAttempts,
+      // batas laju tujuan: 1 submission per min_interval_seconds, global
+      min_interval_seconds: minIntervalMs / 1000,
+      last_attempt_at: gate.lastAttemptAt,
+      blocked_until: gate.blockedUntil,
+      next_submit_allowed_at: new Date(gate.nextAt).toISOString(),
+      can_submit_now: gate.allowed,
+      pending_jobs: jobs.filter((j) => j.state === "pending").length,
+    };
+  });
 
   app.setNotFoundHandler((req, reply) =>
     fail(reply, 404, "not_found", `rute ${req.method} ${req.url.split("?")[0]} tidak ada`, "Lihat GET /llms.txt atau GET /openapi.json."),
